@@ -74,8 +74,33 @@ def label_for(promo: float, prior: list[float]) -> str:
     return "fake"
 
 
-def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
-    latest_day, latest_path = days[-1]
+def latest_rows(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict], dict]:
+    """The newest prices: the last archived day, with today's same-day prices laid over it
+    for every chain that has published them (see today.py). Returns (date, rows, freshness)."""
+    arch_day, arch_path = days[-1]
+    rows = load_day(arch_path)
+    fresh = {c: {"day": arch_day.isoformat(), "source": "КЗП archive"} for c in {r["chain"] for r in rows}}
+    today_dir = DAILY.parent / "today"
+    files = sorted(today_dir.glob("*.csv.gz")) if today_dir.exists() else []
+    if not files or dt.date.fromisoformat(files[-1].name[:10]) <= arch_day:
+        return arch_day, rows, fresh
+    tday = dt.date.fromisoformat(files[-1].name[:10])
+    with gzip.open(files[-1], "rt", encoding="utf-8", newline="") as f:
+        trows = list(csv.DictReader(f))
+    status = {}
+    sp = today_dir / "status.json"
+    if sp.exists():
+        status = json.loads(sp.read_text(encoding="utf-8"))
+    chains = {r["chain"] for r in trows}
+    rows = [r for r in rows if r["chain"] not in chains] + trows
+    src = {r["chain"]: r.get("source", "") for r in trows}
+    for c in chains:
+        st = status.get(c, {})
+        fresh[c] = {"day": tday.isoformat(), "source": st.get("source", src[c]), "time": st.get("fetched", "")}
+    return tday, rows, fresh
+
+
+def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[dict]) -> tuple[dt.date, list[dict]]:
     start = latest_day - dt.timedelta(days=WINDOW)
     window = [(d, p) for d, p in days if start <= d < latest_day]
 
@@ -86,7 +111,7 @@ def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
             history[(r["chain"], r["store"], r["code"])][d] = effective(r)
 
     groups: dict[tuple, list[dict]] = defaultdict(list)
-    for r in load_day(latest_path):
+    for r in latest:
         if not r["promo"]:
             continue
         promo, regular = float(r["promo"]), float(r["regular"])
@@ -130,7 +155,7 @@ def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
     return latest_day, items
 
 
-def price_list(latest_path: Path, latest: dt.date, labels: dict) -> dict:
+def price_list(latest_rows_: list[dict], latest: dt.date, labels: dict, fresh: dict) -> dict:
     """Today's shelf price per chain + product for the shopping list.
 
     A chain's price is the most common effective price across its Plovdiv stores
@@ -140,7 +165,7 @@ def price_list(latest_path: Path, latest: dt.date, labels: dict) -> dict:
     regular: dict[tuple, float] = {}
     names: dict[tuple, str] = {}
     stores: dict[str, set] = defaultdict(set)
-    for r in load_day(latest_path):
+    for r in latest_rows_:
         key = (r["chain"], r["code"])
         per[key].append(effective(r))
         regular[key] = max(regular.get(key, 0), float(r["regular"]))
@@ -159,7 +184,7 @@ def price_list(latest_path: Path, latest: dt.date, labels: dict) -> dict:
         rows.append(row)
     rows.sort(key=lambda r: (r[0], r[1]))
     return {"date": latest.isoformat(),
-            "chains": [{"name": c, "stores": sorted(stores[c])} for c in chains],
+            "chains": [{"name": c, "stores": sorted(stores[c]), "fresh": fresh.get(c, {})} for c in chains],
             "items": rows}
 
 
@@ -170,13 +195,15 @@ def main() -> int:
     if not days:
         print("no data yet", file=sys.stderr)
         return 1
-    latest, items = score(days)
+    latest, rows, fresh = latest_rows(days)
+    latest, items = score(days, latest, rows)
     counts = Counter(i["label"] for i in items)
     print(f"{latest}: {len(items)} promos, {dict(counts)}")
     payload = {
         "date": latest.isoformat(),
         "built": dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M"),
         "history_days": len(days),
+        "fresh": fresh,
         "first_day": days[0][0].isoformat(),
         "items": items,
     }
@@ -187,7 +214,7 @@ def main() -> int:
     (OUT / "index.html").write_text(html, encoding="utf-8")
     (OUT / ".nojekyll").write_text("")
     labels = {(i["chain"], i["code"]): i["label"] for i in items}
-    prices = price_list(days[-1][1], latest, labels)
+    prices = price_list(rows, latest, labels, fresh)
     (OUT / "prices.json").write_text(
         json.dumps(prices, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"prices.json: {len(prices['items'])} products in {len(prices['chains'])} chains")

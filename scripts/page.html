@@ -51,6 +51,7 @@
 <header>
   <h1>RealDeal Plovdiv</h1>
   <div class="sub" id="sub"></div>
+  <div class="sub" id="fresh"></div>
   <div class="tabs"><button class="tab on" id="t-deals">Deals</button><button class="tab" id="t-list">My shopping list</button></div>
   <div id="dealbar">
   <input type="search" id="q" placeholder="Search a product (мляко, сирене, кафе…)">
@@ -140,6 +141,18 @@ function render() {
 
 document.getElementById("sub").textContent =
   `Promos on ${DATA.date} · price history since ${DATA.first_day} (${DATA.history_days} days)`;
+function dayWord(d) {
+  const t = new Date(), iso = x => new Date(x.getTime() - x.getTimezoneOffset()*6e4).toISOString().slice(0,10);
+  const y = new Date(t); y.setDate(t.getDate()-1);
+  return d === iso(t) ? "today" : d === iso(y) ? "yesterday" : d;
+}
+function freshText(c, f) {
+  if (!f || !f.day) return "";
+  const w = dayWord(f.day);
+  return `${nice(c)}: ${w === "today" ? "✅ " : ""}${w}${f.time ? " "+f.time : ""}`;
+}
+document.getElementById("fresh").textContent = "Prices as of · " + Object.entries(DATA.fresh || {})
+  .sort((a,b)=>rank(nice(a[0]))-rank(nice(b[0]))).map(([c,f]) => freshText(c,f)).filter(Boolean).join(" · ");
 document.getElementById("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); render(); });
 render();
 
@@ -292,8 +305,8 @@ function renderList() {
   if (!PRICES) return;
   document.getElementById("chainpick").replaceChildren(...PRICES.chains.map(c => {
     const cb = el("input",{type:"checkbox",checked:L.chains.includes(c.name),onchange:()=>{ L.chains = cb.checked ? [...L.chains,c.name] : L.chains.filter(x=>x!==c.name); save(); renderList(); }});
-    return el("label",{className:"chk"}, cb, `${c.short} (${c.stores.length})`); }));
-  document.getElementById("pricedate").textContent = `Shelf prices from ${PRICES.date}, as the chains reported them to КЗП. A chain's price is what most of its Plovdiv stores charge. Pack sizes are read from product names; most Lidl names don't include a size, so Lidl only counts for items set to "packs" or picked with ▾.`;
+    return el("label",{className:"chk"}, cb, `${c.short} (${c.stores.length})`, el("span",{className:"note",textContent:" "+(c.fresh&&c.fresh.day?dayWord(c.fresh.day):"")})); }));
+  document.getElementById("pricedate").textContent = `Shelf prices from ${PRICES.date} (today's where a chain has already published them, otherwise yesterday's), as the chains reported them. A chain's price is what most of its Plovdiv stores charge. Pack sizes are read from product names; most Lidl names don't include a size, so Lidl only counts for items set to "packs" or picked with ▾.`;
   const pl = document.getElementById("plans");
   if (!L.items.length) { pl.replaceChildren(el("p",{className:"note",textContent:"Add a few items to see where to shop."})); return; }
   const ps = plans();

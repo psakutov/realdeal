@@ -1,0 +1,46 @@
+name: Today's prices
+
+# Chains must publish the day's shelf prices by 07:00 Bulgarian time, fixed for the whole day.
+# A few morning runs pick each chain up as soon as it appears; chains already fetched are skipped.
+on:
+  schedule:
+    - cron: "20 5 * * *"   # 07:20 Sofia (winter)
+    - cron: "10 6 * * *"   # 08:10
+    - cron: "15 7 * * *"   # 09:15
+    - cron: "30 9 * * *"   # 11:30
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-prices
+  cancel-in-progress: false
+
+jobs:
+  today:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: python -m unittest discover tests
+      - name: Fetch today's prices and rebuild the page
+        run: |
+          git config user.name "realdeal-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          python -u scripts/fetch.py --max 3 || true   # yesterday's archive file, if the nightly run missed it
+          python -u scripts/today.py
+          python scripts/build_site.py
+          git add -A data docs
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -q -m "Today's prices $(date -u +%F)"
+          for try in 1 2 3; do
+            git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && break
+            sleep 5
+          done
