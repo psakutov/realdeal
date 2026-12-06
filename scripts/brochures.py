@@ -13,6 +13,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from urllib.parse import urljoin
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from today import SOFIA, get, text  # noqa: E402
@@ -72,7 +73,8 @@ def parse(page: str, today: dt.date) -> dict:
 def main() -> int:
     now = dt.datetime.now(SOFIA)
     home = text(get(SITE))
-    links = dict.fromkeys(re.findall(r'href="(https://ssbbilla\.site/catalog/[^"]+)"', home))
+    links = dict.fromkeys(urljoin(SITE, h) for h in re.findall(r'href="((?:https://ssbbilla\.site)?/?catalog/[^"]+)"', home))
+    print(f"Billa text brochures: {list(links) or 'none found'}")
     catalogs = []
     for url in links:
         page = text(get(url))
