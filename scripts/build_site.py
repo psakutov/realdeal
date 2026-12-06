@@ -1,0 +1,136 @@
+"""Score today's promos against each product's recent price history and build docs/index.html.
+
+Labels (per chain + store + product, then summarised per chain + product):
+  real   - promo price is lower than any price in the previous 30 days
+  usual  - the product sold at this price or less on at least half of the previous 30 days
+  fake   - it was cheaper recently, and this is not its usual price either
+  new    - fewer than 7 days of history, can't judge yet
+"""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import gzip
+import io
+import json
+import statistics
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DAILY = ROOT / "data" / "daily"
+OUT = ROOT / "docs"
+WINDOW = 30
+MIN_HISTORY = 7
+EPS = 0.005
+
+
+def load_day(path: Path) -> list[dict]:
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def available_days() -> list[tuple[dt.date, Path]]:
+    days = []
+    for p in DAILY.glob("*/*.csv.gz"):
+        days.append((dt.date.fromisoformat(p.name[:10]), p))
+    return sorted(days)
+
+
+def effective(row: dict) -> float:
+    reg = float(row["regular"])
+    return float(row["promo"]) if row["promo"] else reg
+
+
+def label_for(promo: float, prior: list[float]) -> str:
+    if len(prior) < MIN_HISTORY:
+        return "new"
+    if promo < min(prior) - EPS:
+        return "real"
+    at_or_below = sum(1 for p in prior if p <= promo + EPS)
+    if at_or_below / len(prior) >= 0.5:
+        return "usual"
+    return "fake"
+
+
+def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
+    latest_day, latest_path = days[-1]
+    start = latest_day - dt.timedelta(days=WINDOW)
+    window = [(d, p) for d, p in days if start <= d < latest_day]
+
+    # history[(chain, store, code)] = {date: effective price}
+    history: dict[tuple, dict[dt.date, float]] = defaultdict(dict)
+    for d, p in window:
+        for r in load_day(p):
+            history[(r["chain"], r["store"], r["code"])][d] = effective(r)
+
+    groups: dict[tuple, list[dict]] = defaultdict(list)
+    for r in load_day(latest_path):
+        if not r["promo"]:
+            continue
+        promo, regular = float(r["promo"]), float(r["regular"])
+        h = history.get((r["chain"], r["store"], r["code"]), {})
+        prior = [h[d] for d in sorted(h)]
+        groups[(r["chain"], r["code"])].append({
+            "row": r, "promo": promo, "regular": regular, "prior": prior,
+            "label": label_for(promo, prior), "hist": h,
+        })
+
+    items = []
+    for (chain, code), entries in groups.items():
+        best = min(entries, key=lambda e: e["promo"])
+        label = Counter(e["label"] for e in entries).most_common(1)[0][0]
+        prior = best["prior"]
+        usual = statistics.median(prior) if prior else None
+        low = min(prior) if prior else None
+        spark = []
+        for i in range(WINDOW, 0, -1):
+            d = latest_day - dt.timedelta(days=i)
+            v = best["hist"].get(d)
+            spark.append(round(v, 2) if v is not None else None)
+        spark.append(best["promo"])
+        items.append({
+            "chain": chain,
+            "name": best["row"]["name"],
+            "code": code,
+            "cat": best["row"]["category"],
+            "promo": best["promo"],
+            "regular": best["regular"],
+            "claimed": round(100 * (1 - best["promo"] / best["regular"])),
+            "usual": round(usual, 2) if usual else None,
+            "low30": round(low, 2) if low else None,
+            "real": round(100 * (1 - best["promo"] / usual)) if usual else None,
+            "label": label,
+            "stores": len(entries),
+            "spark": spark,
+        })
+    items.sort(key=lambda x: (-(x["real"] if x["real"] is not None else -999), x["name"]))
+    return latest_day, items
+
+
+def main() -> int:
+    days = available_days()
+    if not days:
+        print("no data yet", file=sys.stderr)
+        return 1
+    latest, items = score(days)
+    counts = Counter(i["label"] for i in items)
+    print(f"{latest}: {len(items)} promos, {dict(counts)}")
+    payload = {
+        "date": latest.isoformat(),
+        "history_days": len(days),
+        "first_day": days[0][0].isoformat(),
+        "items": items,
+    }
+    OUT.mkdir(exist_ok=True)
+    data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    template = (ROOT / "scripts" / "page.html").read_text(encoding="utf-8")
+    html = template.replace("/*DATA*/null", data.replace("</", "<\\/"))
+    (OUT / "index.html").write_text(html, encoding="utf-8")
+    (OUT / ".nojekyll").write_text("")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

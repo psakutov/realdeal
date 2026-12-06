@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RealDeal Plovdiv</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --muted:#667085; --line:#e4e7ec;
+          --real:#0f7b45; --usual:#8a6d00; --fake:#b42318; --new:#475467; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f1115; --card:#181b21; --ink:#e7e9ee; --muted:#98a2b3; --line:#2a2f37;
+            --real:#4cc38a; --usual:#e5c453; --fake:#f97066; --new:#98a2b3; } }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink) }
+  header { position:sticky; top:0; z-index:2; background:var(--bg); padding:12px 14px 8px; border-bottom:1px solid var(--line) }
+  h1 { font-size:20px; margin:0 } .sub { color:var(--muted); font-size:13px; margin:2px 0 10px }
+  input[type=search] { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--ink); font-size:16px }
+  .chips { display:flex; gap:6px; overflow-x:auto; padding:8px 0 2px; scrollbar-width:none }
+  .chip { flex:none; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:999px; padding:6px 11px; font-size:13px; cursor:pointer }
+  .chip.on { background:var(--ink); color:var(--bg); border-color:var(--ink) }
+  .summary { color:var(--muted); font-size:13px; padding:8px 14px 0 }
+  main { padding:8px 10px 40px; display:grid; gap:8px; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)) }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:11px 12px; display:grid; grid-template-columns:1fr auto; gap:4px 10px }
+  .name { font-weight:600; grid-column:1/3 } .meta { color:var(--muted); font-size:12.5px; grid-column:1/3 }
+  .price { font-size:20px; font-weight:700 } .was { color:var(--muted); text-decoration:line-through; font-size:13px; margin-left:6px; font-weight:400 }
+  .badge { align-self:start; justify-self:end; font-size:12px; font-weight:700; padding:3px 8px; border-radius:6px; color:#fff; white-space:nowrap }
+  .b-real{background:var(--real)} .b-usual{background:var(--usual)} .b-fake{background:var(--fake)} .b-new{background:var(--new)}
+  .why { font-size:13px; grid-column:1/2 } svg { grid-column:2/3; grid-row:2/4; align-self:center }
+  .empty { color:var(--muted); padding:30px; text-align:center; grid-column:1/-1 }
+  footer { color:var(--muted); font-size:12px; padding:0 14px 30px }
+</style>
+</head>
+<body>
+<header>
+  <h1>RealDeal Plovdiv</h1>
+  <div class="sub" id="sub"></div>
+  <input type="search" id="q" placeholder="Search a product (мляко, сирене, кафе…)">
+  <div class="chips" id="labels"></div>
+  <div class="chips" id="chains"></div>
+</header>
+<div class="summary" id="summary"></div>
+<main id="list"></main>
+<footer>Prices: КЗП open data from kolkostruva.bg, as reported by the chains. One card per chain and product; the price shown is the lowest promo among its Plovdiv stores.
+  <b>Real deal</b>: cheaper than at any time in the last 30 days. <b>Usual price</b>: it sold at this price or less on at least half of those days.
+  <b>Fake</b>: it was cheaper recently. <b>New</b>: not enough history yet. The line shows the last 30 days.</footer>
+<script>
+const DATA = /*DATA*/null;
+const LABELS = { real:"Real deal", usual:"Usual price", fake:"Fake", new:"New" };
+const state = { q:"", label:"real", chain:"all" };
+const fmt = v => v == null ? "–" : "€" + v.toFixed(2);
+const el = (t, a={}, ...k) => { const e = document.createElement(t); Object.assign(e, a); e.append(...k); return e; };
+
+function spark(vals, label) {
+  const pts = vals.map((v,i)=>[i,v]).filter(p=>p[1]!=null);
+  if (pts.length < 2) return el("span");
+  const ys = pts.map(p=>p[1]), lo = Math.min(...ys), hi = Math.max(...ys), W=90, H=34, n=vals.length-1;
+  const x = i => 2 + i*(W-4)/n, y = v => hi===lo ? H/2 : 3 + (hi-v)*(H-6)/(hi-lo);
+  const ns = "http://www.w3.org/2000/svg", s = document.createElementNS(ns,"svg");
+  s.setAttribute("width",W); s.setAttribute("height",H); s.setAttribute("viewBox",`0 0 ${W} ${H}`);
+  const path = document.createElementNS(ns,"polyline");
+  path.setAttribute("points", pts.map(p=>`${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join(" "));
+  path.setAttribute("fill","none"); path.setAttribute("stroke","var(--muted)"); path.setAttribute("stroke-width","1.5");
+  const last = pts[pts.length-1], dot = document.createElementNS(ns,"circle");
+  dot.setAttribute("cx",x(last[0])); dot.setAttribute("cy",y(last[1])); dot.setAttribute("r","3.2");
+  dot.setAttribute("fill",`var(--${label})`);
+  s.append(path, dot); return s;
+}
+
+function why(i) {
+  if (i.label === "new") return "Not enough price history yet.";
+  const parts = [`Usual ${fmt(i.usual)}`, `30-day low ${fmt(i.low30)}`];
+  if (i.real != null) parts.push(i.real > 0 ? `really ${i.real}% off` : `${-i.real}% above usual`);
+  return parts.join(" · ");
+}
+
+function chips(box, opts, key) {
+  box.replaceChildren(...opts.map(([v,t]) => el("button", { className:"chip"+(state[key]===v?" on":""), textContent:t,
+    onclick:()=>{ state[key]=v; render(); } })));
+}
+
+function render() {
+  const items = DATA.items;
+  const base = items.filter(i => (state.chain==="all"||i.chain===state.chain) &&
+    (!state.q || i.name.toLowerCase().includes(state.q)));
+  const counts = {}; base.forEach(i => counts[i.label]=(counts[i.label]||0)+1);
+  chips(document.getElementById("labels"), [["all",`All ${base.length}`], ...Object.keys(LABELS).map(k=>[k,`${LABELS[k]} ${counts[k]||0}`])], "label");
+  const chains = [...new Set(items.map(i=>i.chain))].sort();
+  chips(document.getElementById("chains"), [["all","All chains"], ...chains.map(c=>[c,c])], "chain");
+  const shown = base.filter(i => state.label==="all" || i.label===state.label);
+  const fakeShare = base.length ? Math.round(100*(counts.fake||0)/base.length) : 0;
+  document.getElementById("summary").textContent = `${shown.length} shown · ${fakeShare}% of these promos are fake`;
+  const list = document.getElementById("list");
+  list.replaceChildren(...shown.slice(0,400).map(i => el("div",{className:"card"},
+    el("div",{className:"name",textContent:i.name}),
+    el("div",{className:"meta",textContent:`${i.chain} · ${i.stores} store${i.stores>1?"s":""} · shop says −${i.claimed}%`}),
+    el("div",{className:"price"}, fmt(i.promo), el("span",{className:"was",textContent:fmt(i.regular)})),
+    el("span",{className:`badge b-${i.label}`,textContent:LABELS[i.label]}),
+    el("div",{className:"why",textContent:why(i)}),
+    spark(i.spark, i.label))));
+  if (!shown.length) list.append(el("div",{className:"empty",textContent:"Nothing here."}));
+}
+
+document.getElementById("sub").textContent =
+  `Promos on ${DATA.date} · price history since ${DATA.first_day} (${DATA.history_days} days)`;
+document.getElementById("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); render(); });
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+name: Daily prices
+
+on:
+  schedule:
+    - cron: "30 2 * * *"   # 04:30 Bulgarian time (winter); KZP publishes yesterday's file just after midnight
+  workflow_dispatch:
+    inputs:
+      max_days:
+        description: "Most days to download in this run (history backfill)"
+        default: "60"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: python -m unittest discover tests
+      - name: Download missing days (Plovdiv only)
+        run: python scripts/fetch.py --max "${{ inputs.max_days || '15' }}"
+      - name: Score promos and build page
+        run: python scripts/build_site.py
+      - name: Commit
+        run: |
+          git config user.name "realdeal-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs
+          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
+          git commit -m "Prices up to $(ls data/daily/*/ | sort | tail -1 | cut -c1-10)"
+          git push
