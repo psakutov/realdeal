@@ -165,7 +165,7 @@ document.getElementById("t-deals").onclick = () => showTab(false);
 async function loadPrices() {
   if (!PRICES) {
     document.getElementById("plans").textContent = "Loading today's prices…";
-    PRICES = await (await fetch("prices.json")).json();
+    PRICES = await (await fetch("prices.json?v=" + DATA.built, { cache:"no-cache" })).json();
     PRICES.chains.forEach(c => c.short = nice(c.name));
     PRICES.items.forEach(r => r.w = words(r[1]));
     if (!L.chains) L.chains = PRICES.chains.filter(c => GROCERY.some(g => c.name.includes(g))).map(c => c.name);
@@ -299,7 +299,7 @@ function renderList() {
   const ps = plans();
   if (!ps.length || !ps[0].found) { pl.replaceChildren(el("p",{className:"note",textContent:"Nothing matched. Try shorter words, or set the item to packs."})); return; }
   pl.replaceChildren(el("h2",{textContent:"Where to go"}), ...ps.map((p, n) => el("div",{className:"plan"+(n?"":" best")},
-    el("div",{className:"total",textContent:`${fmt(p.total)}${n ? "  (+"+fmt(p.total-ps[0].total)+")" : ""}`}),
+    el("div",{className:"total",textContent:`${fmt(p.total)}${n && p.found === ps[0].found ? "  (+"+fmt(p.total-ps[0].total)+")" : ""}`}),
     el("div",{className:"note",textContent:`${Object.keys(p.lines).map(c=>PRICES.chains[c].short).join(" + ")} · ${p.found} of ${L.items.length} items`}),
     ...Object.entries(p.lines).map(([c, ls]) => el("div",{className:"shop"},
       el("b",{textContent:PRICES.chains[c].short}),

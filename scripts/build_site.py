@@ -175,6 +175,7 @@ def main() -> int:
     print(f"{latest}: {len(items)} promos, {dict(counts)}")
     payload = {
         "date": latest.isoformat(),
+        "built": dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M"),
         "history_days": len(days),
         "first_day": days[0][0].isoformat(),
         "items": items,
