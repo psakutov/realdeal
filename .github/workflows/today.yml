@@ -36,6 +36,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python -u scripts/fetch.py --max 3 || true   # yesterday's archive file, if the nightly run missed it
           python -u scripts/today.py
+          python -u scripts/brochures.py || echo "Billa brochure failed"
           python scripts/build_site.py
           git add -A data docs
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi

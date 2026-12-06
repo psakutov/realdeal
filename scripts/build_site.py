@@ -5,6 +5,7 @@ Labels (per chain + store + product, then summarised per chain + product):
   usual  - the product sold at this price or less on at least half of the previous 30 days
   fake   - it was cheaper recently, and this is not its usual price either
   new    - fewer than 7 days of history, can't judge yet
+  brochure - Billa only: from its brochure, which has no price history to check against
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ OUT = ROOT / "docs"
 WINDOW = 30
 MIN_HISTORY = 7
 EPS = 0.005
+BILLA = "Билла"
 
 
 STORES: dict[str, tuple[str, str]] = {}
@@ -100,6 +102,32 @@ def latest_rows(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict], 
     return tday, rows, fresh
 
 
+def brochure_rows(day: dt.date, fresh: dict) -> list[dict]:
+    """Billa's brochure offers valid on `day` (see brochures.py), one row per Plovdiv Billa store."""
+    path = DAILY.parent / "brochures" / "billa.json"
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    stores = sorted({s for c, s in STORES.values() if c == BILLA}) or ["Billa Plovdiv"]
+    rows, seen = [], set()
+    for cat in data["catalogs"]:
+        if (cat["from"] and cat["from"] > day.isoformat()) or (cat["to"] and cat["to"] < day.isoformat()):
+            continue
+        for it in cat["items"]:
+            if it["name"] in seen:
+                continue
+            seen.add(it["name"])
+            promo = it.get("old") is not None
+            for st in stores:
+                rows.append({"chain": BILLA, "store": st, "code": "b:" + it["name"], "name": it["name"],
+                             "category": "", "regular": f'{it["old"] if promo else it["price"]:.2f}',
+                             "promo": f'{it["price"]:.2f}' if promo else "", "source": "brochure",
+                             "until": cat["to"] or ""})
+    if rows:
+        fresh[BILLA] = {"day": data["fetched"][:10], "time": data["fetched"][11:16], "source": "brochure"}
+    return rows
+
+
 def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[dict]) -> tuple[dt.date, list[dict]]:
     start = latest_day - dt.timedelta(days=WINDOW)
     window = [(d, p) for d, p in days if start <= d < latest_day]
@@ -119,7 +147,7 @@ def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[di
         prior = [h[d] for d in sorted(h)]
         groups[(r["chain"], r["code"])].append({
             "row": r, "promo": promo, "regular": regular, "prior": prior,
-            "label": label_for(promo, prior), "hist": h,
+            "label": "brochure" if r.get("source") == "brochure" else label_for(promo, prior), "hist": h,
         })
 
     items = []
@@ -150,6 +178,7 @@ def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[di
             "stores": len(entries),
             "size": list(parse_size(best["row"]["name"])),
             "spark": spark,
+            **({"until": best["row"]["until"]} if best["row"].get("until") else {}),
         })
     items.sort(key=lambda x: (-(x["real"] if x["real"] is not None else -999), x["name"]))
     return latest_day, items
@@ -196,6 +225,7 @@ def main() -> int:
         print("no data yet", file=sys.stderr)
         return 1
     latest, rows, fresh = latest_rows(days)
+    rows = [r for r in rows if r["chain"] != BILLA] + brochure_rows(dt.datetime.now(dt.timezone(dt.timedelta(hours=2))).date(), fresh)
     latest, items = score(days, latest, rows)
     counts = Counter(i["label"] for i in items)
     print(f"{latest}: {len(items)} promos, {dict(counts)}")
