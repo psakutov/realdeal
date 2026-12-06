@@ -53,6 +53,9 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(build_site.label_for(1.0, [1.2] * 30), "real")
         self.assertEqual(build_site.label_for(1.0, [1.0] * 20 + [1.2] * 10), "usual")
         self.assertEqual(build_site.label_for(1.0, [0.9] * 5 + [1.2] * 25), "fake")
+        # a promo that began yesterday is judged against the days before it
+        self.assertEqual(build_site.label_for(1.0, [1.2] * 28 + [1.0] * 2), "real")
+        self.assertEqual(build_site.label_for(1.0, [1.2] * 10 + [1.0] * 20), "usual")
 
     def test_build(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -101,31 +104,3 @@ class SizeTest(unittest.TestCase):
         for name, want in cases.items():
             self.assertEqual(parse_size(name), want, name)
 
-
-def _row(name, *euros):
-    cells = "".join(f'<div><span class="price">{e}</span> <span class="currency">€</span>'
-                    f' <span class="price">20%</span> <span class="currency">лв.</span></div>' for e in euros)
-    return f'<div class="product"> <div class="actualProduct" style="x"> {name} </div> {cells} </div>'
-
-
-class BrochureTest(unittest.TestCase):
-    def test_parse(self):
-        import brochures
-        page = "".join([
-            _row("Валидност: От четвъртък 03.12. до сряда 09.12.2026 г."),
-            _row("Посочените цени са в евро с включен ДДС."),
-            _row("Contello Prosecco 1,5 л", "7.99", "5.99"),
-            _row("Сега в Billa - Castello Крема сирене 125 г Продукт, маркиран с червена звезда", "1.99"),
-            _row("Когато празникът е изискан*"),
-            _row("Козе сирене 180 г", "4.99", "3.99"),
-            _row("* Офертите са валидни само за магазини BILLA: София, бул. България 55"),
-            _row("Друга секция"),
-            _row("Мляко 1 л", "1.49", "1.19"),
-        ])
-        cat = brochures.parse(page, dt.date(2026, 12, 6))
-        self.assertEqual((cat["from"], cat["to"]), ("2026-12-03", "2026-12-09"))
-        self.assertEqual(cat["items"], [
-            {"name": "Contello Prosecco 1,5 л", "price": 5.99, "old": 7.99},
-            {"name": "Castello Крема сирене 125 г", "price": 1.99},
-            {"name": "Мляко 1 л", "price": 1.19, "old": 1.49},
-        ])

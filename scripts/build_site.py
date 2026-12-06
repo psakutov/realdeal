@@ -65,7 +65,18 @@ def effective(row: dict) -> float:
     return float(row["promo"]) if row["promo"] else reg
 
 
+def before_promo(promo: float, prior: list[float]) -> list[float]:
+    """Prices from before the current promo began: drop the most recent days already at this
+    price, or a promo that started yesterday counts against itself. A run covering half the
+    window or more is kept, since then that price is simply the usual one."""
+    run = 0
+    while run < len(prior) and abs(prior[-1 - run] - promo) <= EPS:
+        run += 1
+    return prior[:-run] if 0 < run < len(prior) / 2 else prior
+
+
 def label_for(promo: float, prior: list[float]) -> str:
+    prior = before_promo(promo, prior)
     if len(prior) < MIN_HISTORY:
         return "new"
     if promo < min(prior) - EPS:
@@ -154,7 +165,7 @@ def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[di
     for (chain, code), entries in groups.items():
         best = min(entries, key=lambda e: e["promo"])
         label = Counter(e["label"] for e in entries).most_common(1)[0][0]
-        prior = best["prior"]
+        prior = before_promo(best["promo"], best["prior"])
         usual = statistics.median(prior) if prior else None
         low = min(prior) if prior else None
         spark = []
