@@ -47,6 +47,12 @@
 const DATA = /*DATA*/null;
 const LABELS = { real:"Real deal", usual:"Usual price", fake:"Fake", new:"New" };
 const state = { q:"", label:"real", chain:"all" };
+// big supermarkets first, short names
+const NICE = [["Лидл","Lidl"],["Кауфланд","Kaufland"],["ЛЕКСИ","Lexi"],["ФАНТАСТИКО","Fantastico"],["T Market","T Market"],["Билла","Billa"],["Метро","Metro"]];
+const nice = c => (NICE.find(([k])=>c.includes(k))||[null,c])[1];
+const rank = c => { const i = NICE.findIndex(([k,n])=>c===n||c.includes(k)); return i<0 ? 99 : i; };
+DATA.items.forEach(i => i.chain = nice(i.chain));
+if (!DATA.items.some(i=>i.label==="real")) state.label = "all";
 const fmt = v => v == null ? "–" : "€" + v.toFixed(2);
 const el = (t, a={}, ...k) => { const e = document.createElement(t); Object.assign(e, a); e.append(...k); return e; };
 
@@ -84,7 +90,7 @@ function render() {
     (!state.q || i.name.toLowerCase().includes(state.q)));
   const counts = {}; base.forEach(i => counts[i.label]=(counts[i.label]||0)+1);
   chips(document.getElementById("labels"), [["all",`All ${base.length}`], ...Object.keys(LABELS).map(k=>[k,`${LABELS[k]} ${counts[k]||0}`])], "label");
-  const chains = [...new Set(items.map(i=>i.chain))].sort();
+  const chains = [...new Set(items.map(i=>i.chain))].sort((a,b)=>rank(a)-rank(b)||a.localeCompare(b));
   chips(document.getElementById("chains"), [["all","All chains"], ...chains.map(c=>[c,c])], "chain");
   const shown = base.filter(i => state.label==="all" || i.label===state.label);
   const fakeShare = base.length ? Math.round(100*(counts.fake||0)/base.length) : 0;
