@@ -57,6 +57,8 @@ class ScoreTest(unittest.TestCase):
     def test_build(self):
         with tempfile.TemporaryDirectory() as tmp:
             fetch.DAILY = build_site.DAILY = Path(tmp) / "daily"
+            fetch.STORES = Path(tmp) / "stores.csv"
+            fetch.PRODUCTS = Path(tmp) / "products.csv.gz"
             build_site.OUT = Path(tmp) / "docs"
             start = dt.date(2026, 11, 1)
             for i in range(35):

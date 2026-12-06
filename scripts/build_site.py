@@ -26,9 +26,27 @@ MIN_HISTORY = 7
 EPS = 0.005
 
 
+STORES: dict[str, tuple[str, str]] = {}
+PRODUCTS: dict[tuple[str, str], tuple[str, str]] = {}
+
+
+def load_catalog() -> None:
+    root = DAILY.parent
+    with open(root / "stores.csv", encoding="utf-8", newline="") as f:
+        STORES.update({r["sid"]: (r["chain"], r["store"]) for r in csv.DictReader(f)})
+    with gzip.open(root / "products.csv.gz", "rt", encoding="utf-8", newline="") as f:
+        PRODUCTS.update({(r["chain"], r["code"]): (r["name"], r["category"]) for r in csv.DictReader(f)})
+
+
 def load_day(path: Path) -> list[dict]:
-    with gzip.open(path, "rt", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+    rows = []
+    with gzip.open(path, "rt", encoding="utf-8", newline="") as f:
+        for r in csv.DictReader(f):
+            chain, store = STORES[r["sid"]]
+            name, cat = PRODUCTS.get((chain, r["code"]), ("?", ""))
+            r.update(chain=chain, store=store, name=name, category=cat)
+            rows.append(r)
+    return rows
 
 
 def available_days() -> list[tuple[dt.date, Path]]:
@@ -111,6 +129,8 @@ def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
 
 def main() -> int:
     days = available_days()
+    if days:
+        load_catalog()
     if not days:
         print("no data yet", file=sys.stderr)
         return 1

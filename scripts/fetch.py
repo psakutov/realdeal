@@ -2,7 +2,10 @@
 
 Each day's ZIP (~20 MB, all of Bulgaria) is reduced to a small gzipped CSV in
 data/daily/YYYY/YYYY-MM-DD.csv.gz with the columns:
-    chain, store, code, name, category, regular, promo
+    sid, code, regular, promo
+sid points into data/stores.csv (sid, chain, store). Product names and categories
+are kept once in data/products.csv.gz (chain, code, name, category) to keep the
+archive small (~230 KB a day).
 
 Usage:
     python scripts/fetch.py                 # fetch missing days, newest first
@@ -26,10 +29,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DAILY = ROOT / "data" / "daily"
 MISSING = ROOT / "data" / "missing_days.txt"
+STORES = ROOT / "data" / "stores.csv"
+PRODUCTS = ROOT / "data" / "products.csv.gz"
 URL = "https://kolkostruva.bg/opendata_files/{d}.zip"
 FIRST_DAY = dt.date(2025, 10, 16)
 PLOVDIV_EKATTE = "56784"
-COLUMNS = ["chain", "store", "code", "name", "category", "regular", "promo"]
+COLUMNS = ["sid", "code", "regular", "promo"]
 
 # header keyword -> field (matched on the lower-cased header text)
 HEADER_KEYS = [
@@ -167,15 +172,56 @@ def extract(zip_bytes: bytes, ekatte: str = PLOVDIV_EKATTE) -> list[list[str]]:
     return unique
 
 
-def save(day: dt.date, rows: list[list[str]]) -> Path:
-    path = day_path(day)
+def load_stores() -> dict[tuple[str, str], int]:
+    if not STORES.exists():
+        return {}
+    with open(STORES, encoding="utf-8", newline="") as f:
+        return {(r["chain"], r["store"]): int(r["sid"]) for r in csv.DictReader(f)}
+
+
+def load_products() -> dict[tuple[str, str], tuple[str, str]]:
+    if not PRODUCTS.exists():
+        return {}
+    with gzip.open(PRODUCTS, "rt", encoding="utf-8", newline="") as f:
+        return {(r["chain"], r["code"]): (r["name"], r["category"]) for r in csv.DictReader(f)}
+
+
+def write_gz_csv(path: Path, header: list[str], rows) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
-    w.writerow(COLUMNS)
+    w.writerow(header)
     w.writerows(rows)
-    with open(path, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", mtime=0) as gz:
+    with open(path, "wb") as f, gzip.GzipFile(fileobj=f, mode="wb", mtime=0, compresslevel=9) as gz:
         gz.write(buf.getvalue().encode("utf-8"))
+
+
+def save(day: dt.date, rows: list[list[str]], update_names: bool = True) -> Path:
+    """rows: chain, store, code, name, category, regular, promo"""
+    stores = load_stores()
+    products = load_products()
+    new_stores = []
+    out = []
+    for chain, store, code, name, cat, regular, promo in rows:
+        sid = stores.get((chain, store))
+        if sid is None:
+            sid = stores[(chain, store)] = len(stores)
+            new_stores.append((sid, chain, store))
+        if update_names or (chain, code) not in products:
+            products[(chain, code)] = (name, cat)
+        out.append([sid, code, regular, promo])
+    if new_stores:
+        STORES.parent.mkdir(parents=True, exist_ok=True)
+        fresh = not STORES.exists()
+        with open(STORES, "a", encoding="utf-8", newline="") as f:
+            w = csv.writer(f, lineterminator="\n")
+            if fresh:
+                w.writerow(["sid", "chain", "store"])
+            w.writerows(new_stores)
+    write_gz_csv(PRODUCTS, ["chain", "code", "name", "category"],
+                 sorted([c, k, n, cat] for (c, k), (n, cat) in products.items()))
+    path = day_path(day)
+    write_gz_csv(path, COLUMNS, sorted(out, key=lambda r: (r[0], r[1])))
     return path
 
 
@@ -241,7 +287,9 @@ def main() -> int:
                     f.write(day.isoformat() + "\n")
             continue
         rows = extract(data)
-        save(day, rows)
+        newest = not any(day_path(d).exists() for d in
+                         (day + dt.timedelta(days=i) for i in range(1, 8)))
+        save(day, rows, update_names=newest)
         chains = len({r[0] for r in rows})
         print(f"{day}: {len(rows)} Plovdiv rows from {chains} chains")
     return 1 if failures and failures == len(todo) else 0

@@ -17,7 +17,8 @@ the previous 30 days.
 ## Layout
 
 - `scripts/fetch.py` downloads missing days (from 2025-10-16, newest first) and writes
-  `data/daily/YYYY/YYYY-MM-DD.csv.gz` with `chain, store, code, name, category, regular, promo`.
+  `data/daily/YYYY/YYYY-MM-DD.csv.gz` with `sid, code, regular, promo` (about 230 KB a day).
+  `sid` points to `data/stores.csv`; product names live once in `data/products.csv.gz`.
 - `scripts/build_site.py` scores the latest day and writes `docs/index.html` (one self-contained page).
 - `.github/workflows/daily.yml` runs both every night at 04:30 Bulgarian time. Run it by hand with a
   larger `max_days` to backfill history.
