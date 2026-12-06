@@ -6,8 +6,13 @@ jobs:
     steps:
       - run: |
           UA="realdeal-price-archiver/1.0 (personal price comparison)"
-          for h in www.technopolis.bg www.technomarket.bg ardes.bg zora.bg www.ozone.bg www.emag.bg www.pazaruvaj.com www.jarcomputers.com www.plesio.bg www.notebookshop.bg; do
-            echo "=================== $h"
-            curl -sL -m 20 -A "$UA" -w "\n[HTTP %{http_code}]\n" https://$h/robots.txt | head -60
-            echo "--- home:"; curl -sL -m 20 -A "$UA" -o /dev/null -w "[HTTP %{http_code} %{size_download}B]\n" https://$h/
+          g() { curl -sL -m 30 -A "$UA" --compressed "$1"; }
+          for h in www.technomarket.bg www.ozone.bg www.jarcomputers.com; do
+            echo "=================== $h robots sitemaps"; g https://$h/robots.txt | grep -i sitemap
           done
+          echo "=========== technomarket sitemap"; g https://www.technomarket.bg/sitemap.xml | head -c 3000; echo
+          echo "=========== ozone sitemap"; g https://www.ozone.bg/sitemap.xml | head -c 3000; echo
+          echo "=========== jar sitemap"; g https://www.jarcomputers.com/sitemap.xml | head -c 3000; echo
+          echo "=========== technomarket home links"; g https://www.technomarket.bg/ | grep -o 'href="[^"]*"' | grep -i -E "promo|oferti|namal|deal|black|sale|kampan" | sort -u | head -30
+          echo "=========== ozone home links"; g https://www.ozone.bg/ | grep -o 'href="[^"]*"' | grep -i -E "promo|oferti|namal|deal|black|sale|kampan" | sort -u | head -30
+          echo "=========== jar home links"; g https://www.jarcomputers.com/ | grep -o 'href="[^"]*"' | grep -i -E "promo|oferti|namal|deal|black|sale|kampan" | sort -u | head -30
