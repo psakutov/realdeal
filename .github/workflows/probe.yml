@@ -1,0 +1,13 @@
+name: Probe electronics sites (temporary)
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA="realdeal-price-archiver/1.0 (personal price comparison)"
+          for h in www.technopolis.bg www.technomarket.bg ardes.bg zora.bg www.ozone.bg www.emag.bg www.pazaruvaj.com www.jarcomputers.com www.plesio.bg www.notebookshop.bg; do
+            echo "=================== $h"
+            curl -sL -m 20 -A "$UA" -w "\n[HTTP %{http_code}]\n" https://$h/robots.txt | head -60
+            echo "--- home:"; curl -sL -m 20 -A "$UA" -o /dev/null -w "[HTTP %{http_code} %{size_download}B]\n" https://$h/
+          done
