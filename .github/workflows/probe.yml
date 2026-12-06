@@ -4,7 +4,8 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - run: |
+      - shell: bash {0}
+        run: |
           UA="realdeal-price-archiver/1.0 (personal price comparison)"
           g() { curl -sL -m 30 -A "$UA" --compressed "$1"; }
           for h in www.technomarket.bg www.ozone.bg www.jarcomputers.com; do
