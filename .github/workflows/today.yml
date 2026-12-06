@@ -31,11 +31,14 @@ jobs:
       - name: Test
         run: python -m unittest discover tests
       - name: Fetch today's prices and rebuild the page
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           git config user.name "realdeal-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           python -u scripts/fetch.py --max 3 || true   # yesterday's archive file, if the nightly run missed it
           python -u scripts/today.py
+          pip install -q anthropic && python -u scripts/billa_ocr.py || echo "Billa brochure failed"
           python scripts/build_site.py
           git add -A data docs
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi

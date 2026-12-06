@@ -107,7 +107,7 @@ function spark(vals, label) {
 
 function why(i) {
   const until = i.until ? ` · until ${i.until.slice(8,10)}.${i.until.slice(5,7)}` : "";
-  if (i.label === "brochure") return `From Billa's brochure, ${i.claimed}% off its "previous price". Billa doesn't report prices to the government, so this can't be checked${until}.`;
+  if (i.label === "brochure") return `From Billa's brochure (read by AI, may contain mistakes)${i.note ? ", "+i.note : ""}. Billa doesn't report prices to the government, so its "${i.claimed}% off" can't be checked${until}.`;
   if (i.label === "new") return "Not enough price history yet.";
   const parts = [`Usual ${fmt(i.usual)}`, `30-day low ${fmt(i.low30)}`];
   if (i.real != null) parts.push(i.real > 0 ? `really ${i.real}% off` : `${-i.real}% above usual`);

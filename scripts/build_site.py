@@ -114,7 +114,7 @@ def latest_rows(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict], 
 
 
 def brochure_rows(day: dt.date, fresh: dict) -> list[dict]:
-    """Billa's brochure offers valid on `day` (see brochures.py), one row per Plovdiv Billa store."""
+    """Billa's brochure offers valid on `day` (see billa_ocr.py), one row per Plovdiv Billa store."""
     path = DAILY.parent / "brochures" / "billa.json"
     if not path.exists():
         return []
@@ -133,7 +133,7 @@ def brochure_rows(day: dt.date, fresh: dict) -> list[dict]:
                 rows.append({"chain": BILLA, "store": st, "code": "b:" + it["name"], "name": it["name"],
                              "category": "", "regular": f'{it["old"] if promo else it["price"]:.2f}',
                              "promo": f'{it["price"]:.2f}' if promo else "", "source": "brochure",
-                             "until": cat["to"] or ""})
+                             "until": cat["to"] or "", "note": it.get("note", "")})
     if rows:
         fresh[BILLA] = {"day": data["fetched"][:10], "time": data["fetched"][11:16], "source": "brochure"}
     return rows
@@ -190,6 +190,7 @@ def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[di
             "size": list(parse_size(best["row"]["name"])),
             "spark": spark,
             **({"until": best["row"]["until"]} if best["row"].get("until") else {}),
+            **({"note": best["row"]["note"]} if best["row"].get("note") else {}),
         })
     items.sort(key=lambda x: (-(x["real"] if x["real"] is not None else -999), x["name"]))
     return latest_day, items
