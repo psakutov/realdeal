@@ -127,6 +127,38 @@ def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
     return latest_day, items
 
 
+def price_list(latest_path: Path, latest: dt.date, labels: dict) -> dict:
+    """Today's shelf price per chain + product for the shopping list.
+
+    A chain's price is the most common effective price across its Plovdiv stores
+    (ties -> the lower one), because most chains price all stores alike.
+    """
+    per: dict[tuple, list[float]] = defaultdict(list)
+    regular: dict[tuple, float] = {}
+    names: dict[tuple, str] = {}
+    stores: dict[str, set] = defaultdict(set)
+    for r in load_day(latest_path):
+        key = (r["chain"], r["code"])
+        per[key].append(effective(r))
+        regular[key] = max(regular.get(key, 0), float(r["regular"]))
+        names[key] = r["name"]
+        stores[r["chain"]].add(r["store"])
+    chains = sorted(stores)
+    idx = {c: i for i, c in enumerate(chains)}
+    rows = []
+    for key, prices in per.items():
+        counts = Counter(prices)
+        price = min(counts, key=lambda p: (-counts[p], p))
+        row = [idx[key[0]], names[key], price]
+        if price < regular[key] - EPS:
+            row += [regular[key], labels.get(key, "")]
+        rows.append(row)
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return {"date": latest.isoformat(),
+            "chains": [{"name": c, "stores": sorted(stores[c])} for c in chains],
+            "items": rows}
+
+
 def main() -> int:
     days = available_days()
     if days:
@@ -149,6 +181,11 @@ def main() -> int:
     html = template.replace("/*DATA*/null", data.replace("</", "<\\/"))
     (OUT / "index.html").write_text(html, encoding="utf-8")
     (OUT / ".nojekyll").write_text("")
+    labels = {(i["chain"], i["code"]): i["label"] for i in items}
+    prices = price_list(days[-1][1], latest, labels)
+    (OUT / "prices.json").write_text(
+        json.dumps(prices, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"prices.json: {len(prices['items'])} products in {len(prices['chains'])} chains")
     return 0
 
 

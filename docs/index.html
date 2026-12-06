@@ -27,6 +27,19 @@
   .b-real{background:var(--real)} .b-usual{background:var(--usual)} .b-fake{background:var(--fake)} .b-new{background:var(--new)}
   .why { font-size:13px; grid-column:1/2 } svg { grid-column:2/3; grid-row:2/4; align-self:center }
   .empty { color:var(--muted); padding:30px; text-align:center; grid-column:1/-1 }
+  .tabs { display:flex; gap:6px; margin:0 0 10px } .tab { flex:1; padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-weight:600; font-size:14px; cursor:pointer }
+  .tab.on { background:var(--ink); color:var(--bg) }
+  #listview { padding:10px 12px 40px; max-width:720px; margin:0 auto; display:none }
+  .row { display:flex; gap:6px; align-items:center } .row input { flex:1 }
+  .btn { padding:10px 14px; border-radius:10px; border:0; background:var(--real); color:#fff; font-weight:700; font-size:15px; cursor:pointer }
+  .item { display:flex; align-items:center; gap:8px; padding:8px 0; border-bottom:1px solid var(--line) } .item span { flex:1 }
+  .qty { width:30px; height:30px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); font-size:16px }
+  h2 { font-size:16px; margin:18px 0 6px } .note { color:var(--muted); font-size:12.5px }
+  .plan { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:10px 12px; margin:8px 0 }
+  .plan.best { border:2px solid var(--real) } .total { font-size:20px; font-weight:700 }
+  .shop { margin-top:8px } .shop b { display:block } .line { display:flex; justify-content:space-between; gap:10px; font-size:13.5px; padding:2px 0 }
+  .line .m { color:var(--muted) } .miss { color:var(--fake); font-size:13px; margin-top:6px }
+  .chk { display:inline-flex; gap:4px; align-items:center; margin:3px 10px 3px 0; font-size:13.5px }
   footer { color:var(--muted); font-size:12px; padding:0 14px 30px }
 </style>
 </head>
@@ -34,13 +47,26 @@
 <header>
   <h1>RealDeal Plovdiv</h1>
   <div class="sub" id="sub"></div>
+  <div class="tabs"><button class="tab on" id="t-deals">Deals</button><button class="tab" id="t-list">My shopping list</button></div>
+  <div id="dealbar">
   <input type="search" id="q" placeholder="Search a product (мляко, сирене, кафе…)">
   <div class="chips" id="labels"></div>
   <div class="chips" id="chains"></div>
+  </div>
 </header>
+<section id="listview">
+  <div class="row"><input type="search" id="newitem" placeholder="Add an item: прясно мляко, яйца, кафе…" enterkeyhint="done"><button class="btn" id="add">Add</button></div>
+  <div class="note">Type it the way it's written on the shelf, in Bulgarian. More words make a closer match.</div>
+  <div id="items"></div>
+  <h2>How many shops are you willing to visit?</h2>
+  <div class="chips" id="shopcount"></div>
+  <details><summary class="note">Shops to consider</summary><div id="chainpick"></div></details>
+  <div id="plans"></div>
+  <div class="note" id="pricedate"></div>
+</section>
 <div class="summary" id="summary"></div>
 <main id="list"></main>
-<footer>Prices: КЗП open data from kolkostruva.bg, as reported by the chains. One card per chain and product; the price shown is the lowest promo among its Plovdiv stores.
+<footer id="dealfoot">Prices: КЗП open data from kolkostruva.bg, as reported by the chains. One card per chain and product; the price shown is the lowest promo among its Plovdiv stores.
   <b>Real deal</b>: cheaper than at any time in the last 30 days. <b>Usual price</b>: it sold at this price or less on at least half of those days.
   <b>Fake</b>: it was cheaper recently. <b>New</b>: not enough history yet. The line shows the last 30 days.</footer>
 <script>
@@ -110,6 +136,109 @@ document.getElementById("sub").textContent =
   `Promos on ${DATA.date} · price history since ${DATA.first_day} (${DATA.history_days} days)`;
 document.getElementById("q").addEventListener("input", e => { state.q = e.target.value.trim().toLowerCase(); render(); });
 render();
+
+/* ---------- shopping list ---------- */
+const GROCERY = ["Лидл","Кауфланд","ЛЕКСИ","ФАНТАСТИКО","T Market","Билла"];
+const saved = JSON.parse(localStorage.getItem("realdeal") || "{}");
+const L = { items: saved.items || [], shops: saved.shops || 2, chains: saved.chains || null };
+let PRICES = null;
+const save = () => localStorage.setItem("realdeal", JSON.stringify(L));
+const words = t => t.toLowerCase().replace(/ё/g,"е").split(/[^0-9a-zа-я%]+/i).filter(Boolean);
+
+function showTab(list) {
+  document.getElementById("t-list").classList.toggle("on", list);
+  document.getElementById("t-deals").classList.toggle("on", !list);
+  for (const id of ["dealbar","summary","list","dealfoot"]) document.getElementById(id).style.display = list ? "none" : "";
+  document.getElementById("listview").style.display = list ? "block" : "none";
+  if (list) loadPrices();
+}
+document.getElementById("t-list").onclick = () => showTab(true);
+document.getElementById("t-deals").onclick = () => showTab(false);
+
+async function loadPrices() {
+  if (!PRICES) {
+    document.getElementById("plans").textContent = "Loading today's prices…";
+    PRICES = await (await fetch("prices.json")).json();
+    PRICES.chains.forEach(c => c.short = nice(c.name));
+    PRICES.items.forEach(r => r.w = words(r[1]));
+    if (!L.chains) L.chains = PRICES.chains.filter(c => GROCERY.some(g => c.name.includes(g))).map(c => c.name);
+  }
+  renderList();
+}
+
+function addItem() {
+  const box = document.getElementById("newitem"), t = box.value.trim();
+  if (!t) return;
+  L.items.push({ q:t, n:1 }); box.value = ""; save(); renderList();
+}
+document.getElementById("add").onclick = addItem;
+document.getElementById("newitem").addEventListener("keydown", e => { if (e.key === "Enter") addItem(); });
+
+// cheapest product in each chain whose name has every typed word (as a word start)
+function matches(q) {
+  const qw = words(q), best = {};
+  for (const r of PRICES.items) {
+    if (!qw.every(w => r.w.some(x => x.startsWith(w)))) continue;
+    const c = r[0];
+    if (!best[c] || r[2] < best[c][2]) best[c] = r;
+  }
+  return best;
+}
+
+function plans() {
+  const chains = PRICES.chains.map((c,i)=>i).filter(i => L.chains.includes(PRICES.chains[i].name));
+  const m = L.items.map(it => matches(it.q));
+  const subsets = [];
+  const rec = (start, cur) => { if (cur.length) subsets.push(cur.slice()); if (cur.length === L.shops) return;
+    for (let i = start; i < chains.length; i++) { cur.push(chains[i]); rec(i+1, cur); cur.pop(); } };
+  rec(0, []);
+  const out = subsets.map(set => {
+    let total = 0, found = 0; const lines = {}, missing = [];
+    L.items.forEach((it, k) => {
+      let pick = null;
+      for (const c of set) { const r = m[k][c]; if (r && (!pick || r[2] < pick[2])) pick = r; }
+      if (!pick) { missing.push(it.q); return; }
+      found++; total += pick[2] * it.n;
+      (lines[pick[0]] = lines[pick[0]] || []).push({ it, r: pick });
+    });
+    const used = Object.keys(lines).length;
+    return { set, total, found, missing, lines, used };
+  }).filter(p => p.used === p.set.length || p.found === 0);
+  out.sort((a,b) => b.found - a.found || a.total - b.total || a.used - b.used);
+  const seen = new Set();
+  return out.filter(p => { const k = Object.keys(p.lines).sort().join(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0,3);
+}
+
+function renderList() {
+  const box = document.getElementById("items");
+  box.replaceChildren(...L.items.map((it, k) => el("div",{className:"item"},
+    el("span",{textContent:it.q}),
+    el("button",{className:"qty",textContent:"−",onclick:()=>{ it.n>1 ? it.n-- : L.items.splice(k,1); save(); renderList(); }}),
+    el("b",{textContent:"× "+it.n}),
+    el("button",{className:"qty",textContent:"+",onclick:()=>{ it.n++; save(); renderList(); }}))));
+  chips(document.getElementById("shopcount"), [[1,"1 shop"],[2,"Up to 2"],[3,"Up to 3"]].map(([v,t])=>[v,t]), "_shops");
+  document.querySelectorAll("#shopcount .chip").forEach((b,i)=>{ b.classList.toggle("on", L.shops===i+1); b.onclick=()=>{ L.shops=i+1; save(); renderList(); }; });
+  if (!PRICES) return;
+  document.getElementById("chainpick").replaceChildren(...PRICES.chains.map(c => {
+    const cb = el("input",{type:"checkbox",checked:L.chains.includes(c.name),onchange:()=>{ L.chains = cb.checked ? [...L.chains,c.name] : L.chains.filter(x=>x!==c.name); save(); renderList(); }});
+    return el("label",{className:"chk"}, cb, `${c.short} (${c.stores.length})`); }));
+  document.getElementById("pricedate").textContent = `Shelf prices from ${PRICES.date}, as the chains reported them to КЗП. A chain's price is what most of its Plovdiv stores charge.`;
+  const pl = document.getElementById("plans");
+  if (!L.items.length) { pl.replaceChildren(el("p",{className:"note",textContent:"Add a few items to see where to shop."})); return; }
+  const ps = plans();
+  if (!ps.length) { pl.replaceChildren(el("p",{className:"note",textContent:"Nothing matched. Try shorter words."})); return; }
+  pl.replaceChildren(el("h2",{textContent:"Where to go"}), ...ps.map((p, n) => el("div",{className:"plan"+(n?"":" best")},
+    el("div",{className:"total",textContent:`${fmt(p.total)}${n ? "  (+"+fmt(p.total-ps[0].total)+")" : ""}`}),
+    el("div",{className:"note",textContent:`${Object.keys(p.lines).map(c=>PRICES.chains[c].short).join(" + ")} · ${p.found} of ${L.items.length} items`}),
+    ...Object.entries(p.lines).map(([c, ls]) => el("div",{className:"shop"},
+      el("b",{textContent:PRICES.chains[c].short}),
+      el("div",{className:"note",textContent:PRICES.chains[c].stores.slice(0,3).join(" · ")+(PRICES.chains[c].stores.length>3?" · …":"")}),
+      ...ls.map(({it,r}) => el("div",{className:"line"},
+        el("span",{}, `${it.n>1?it.n+" × ":""}${it.q} `, el("span",{className:"m",textContent:"→ "+r[1]+(r[4]==="fake"?" (fake promo)":r[4]==="real"?" (real deal)":"")})),
+        el("b",{textContent:fmt(r[2]*it.n)}))))),
+    p.missing.length ? el("div",{className:"miss",textContent:"Not found here: "+p.missing.join(", ")}) : "")));
+}
+if (location.hash === "#list") showTab(true);
 </script>
 </body>
 </html>
