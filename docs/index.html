@@ -174,15 +174,28 @@ function addItem() {
 document.getElementById("add").onclick = addItem;
 document.getElementById("newitem").addEventListener("keydown", e => { if (e.key === "Enter") addItem(); });
 
-// cheapest product in each chain whose name has every typed word (as a word start)
+// Per chain: products whose name has every typed word (as a word start). Names where the
+// first typed word comes early (and not after "без"/"с"/"вкус") count as better matches;
+// the cheapest of the best matches wins. E.g. "яйца" prefers "Яйца L 10 бр" over "макарони без яйца".
+const WEAK = new Set(["без","с","със","и","вкус","аромат","пълнеж","за"]);
+function matchScore(qw, nw) {
+  let first = -1;
+  for (const w of qw) { const i = nw.findIndex(x => x.startsWith(w)); if (i < 0) return -1; if (first < 0) first = i; }
+  let score = Math.min(first, 3);
+  if (first > 0 && WEAK.has(nw[first-1])) score += 5;
+  return score;
+}
 function matches(q) {
   const qw = words(q), best = {};
   for (const r of PRICES.items) {
-    if (!qw.every(w => r.w.some(x => x.startsWith(w)))) continue;
-    const c = r[0];
-    if (!best[c] || r[2] < best[c][2]) best[c] = r;
+    const sc = matchScore(qw, r.w);
+    if (sc < 0) continue;
+    const b = best[r[0]];
+    if (!b || sc < b.sc || (sc === b.sc && r[2] < b.r[2])) best[r[0]] = { sc, r };
   }
-  return best;
+  const out = {};
+  for (const c in best) out[c] = best[c].r;
+  return out;
 }
 
 function plans() {
