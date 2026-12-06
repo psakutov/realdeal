@@ -39,6 +39,10 @@
   .plan.best { border:2px solid var(--real) } .total { font-size:20px; font-weight:700 }
   .shop { margin-top:8px } .shop b { display:block } .line { display:flex; justify-content:space-between; gap:10px; font-size:13.5px; padding:2px 0 }
   .line .m { color:var(--muted) } .miss { color:var(--fake); font-size:13px; margin-top:6px }
+  .amt { width:64px; padding:6px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-size:15px }
+  select { padding:6px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); font-size:14px }
+  .pick { font-size:13px; padding:4px 0 8px 8px; border-bottom:1px solid var(--line) } .pick div { padding:6px 4px; cursor:pointer; border-radius:6px } .pick div:hover, .pick .on { background:var(--line) }
+  .pinned { font-size:12px; color:var(--real) }
   .chk { display:inline-flex; gap:4px; align-items:center; margin:3px 10px 3px 0; font-size:13.5px }
   footer { color:var(--muted); font-size:12px; padding:0 14px 30px }
 </style>
@@ -80,6 +84,8 @@ const rank = c => { const i = NICE.findIndex(([k,n])=>c===n||c.includes(k)); ret
 DATA.items.forEach(i => i.chain = nice(i.chain));
 if (!DATA.items.some(i=>i.label==="real")) state.label = "all";
 const fmt = v => v == null ? "–" : "€" + v.toFixed(2);
+const UNIT = { k:"kg", l:"l", p:"pc", pack:"pack" };
+const per = (price, q, u) => q && u ? `${fmt(price / q)}/${UNIT[u]}` : "size unknown";
 const el = (t, a={}, ...k) => { const e = document.createElement(t); Object.assign(e, a); e.append(...k); return e; };
 
 function spark(vals, label) {
@@ -124,7 +130,7 @@ function render() {
   const list = document.getElementById("list");
   list.replaceChildren(...shown.slice(0,400).map(i => el("div",{className:"card"},
     el("div",{className:"name",textContent:i.name}),
-    el("div",{className:"meta",textContent:`${i.chain} · ${i.stores} store${i.stores>1?"s":""} · shop says −${i.claimed}%`}),
+    el("div",{className:"meta",textContent:`${i.chain} · ${i.stores} store${i.stores>1?"s":""} · shop says −${i.claimed}% · ${per(i.promo, i.size[0], i.size[1])}`}),
     el("div",{className:"price"}, fmt(i.promo), el("span",{className:"was",textContent:fmt(i.regular)})),
     el("span",{className:`badge b-${i.label}`,textContent:LABELS[i.label]}),
     el("div",{className:"why",textContent:why(i)}),
@@ -140,6 +146,7 @@ render();
 /* ---------- shopping list ---------- */
 const GROCERY = ["Лидл","Кауфланд","ЛЕКСИ","ФАНТАСТИКО","T Market","Билла"];
 const saved = JSON.parse(localStorage.getItem("realdeal") || "{}");
+(saved.items || []).forEach(it => { if (it.unit == null) { it.unit = "pack"; it.amt = it.n || 1; it.pin = null; } });
 const L = { items: saved.items || [], shops: saved.shops || 2, chains: saved.chains || null };
 let PRICES = null;
 const save = () => localStorage.setItem("realdeal", JSON.stringify(L));
@@ -169,14 +176,15 @@ async function loadPrices() {
 function addItem() {
   const box = document.getElementById("newitem"), t = box.value.trim();
   if (!t) return;
-  L.items.push({ q:t, n:1 }); box.value = ""; save(); renderList();
+  const g = PRICES ? guessUnit(t) : { unit:"pack", amt:1 };
+  L.items.push({ q:t, amt:g.amt, unit:g.unit, pin:null }); box.value = ""; save(); renderList();
 }
 document.getElementById("add").onclick = addItem;
 document.getElementById("newitem").addEventListener("keydown", e => { if (e.key === "Enter") addItem(); });
 
-// Per chain: products whose name has every typed word (as a word start). Names where the
-// first typed word comes early (and not after "без"/"с"/"вкус") count as better matches;
-// the cheapest of the best matches wins. E.g. "яйца" prefers "Яйца L 10 бр" over "макарони без яйца".
+// Matching. A product matches when its name has every typed word as a word start. Names where the
+// first typed word comes early (and not after "без"/"с"/"вкус") are better matches, so "яйца" finds
+// "Яйца L 10 бр", not "макарони без яйца". Only the best-scoring matches in each shop are compared.
 const WEAK = new Set(["без","с","със","и","вкус","аромат","пълнеж","за"]);
 function matchScore(qw, nw) {
   let first = -1;
@@ -185,22 +193,51 @@ function matchScore(qw, nw) {
   if (first > 0 && WEAK.has(nw[first-1])) score += 5;
   return score;
 }
-function matches(q) {
-  const qw = words(q), best = {};
+function candidates(q) {          // best-scoring matches per chain: {chain: [rows]}
+  const qw = words(q), by = {};
   for (const r of PRICES.items) {
     const sc = matchScore(qw, r.w);
     if (sc < 0) continue;
-    const b = best[r[0]];
-    if (!b || sc < b.sc || (sc === b.sc && r[2] < b.r[2])) best[r[0]] = { sc, r };
+    const b = by[r[0]];
+    if (!b || sc < b.sc) by[r[0]] = { sc, rows:[r] };
+    else if (sc === b.sc) b.rows.push(r);
   }
-  const out = {};
-  for (const c in best) out[c] = best[c].r;
-  return out;
+  const out = {}; for (const c in by) out[c] = by[c].rows; return out;
+}
+const SIG = n => words(n).filter(w => w.length >= 3 && !/^\d/.test(w));
+// Same product in another shop: same unit, size within 5%, and at least 2 shared name words (a guess).
+function samePack(r, pin) {
+  if (r[4] !== pin.u || !pin.q || Math.abs(r[3] - pin.q) > pin.q * 0.05) return false;
+  const a = new Set(SIG(pin.name)); return SIG(r[1]).filter(w => a.has(w)).length >= 2;
+}
+// What buying `amt` of the item costs in one chain: the cheapest way in whole packs.
+function option(it, c, cands) {
+  let rows = it.pin ? (+c === it.pin.c ? PRICES.items.filter(r => r[0] === it.pin.c && r[1] === it.pin.name)
+                                       : PRICES.items.filter(r => r[0] === +c && samePack(r, it.pin)))
+                    : (cands[c] || []);
+  let best = null;
+  for (const r of rows) {
+    let buy, cost;
+    if (it.unit === "pack") { buy = Math.max(1, Math.round(it.amt)); cost = buy * r[2]; }
+    else { if (r[4] !== it.unit || !r[3]) continue; buy = Math.max(1, Math.ceil(it.amt / r[3] - 0.001)); cost = buy * r[2]; }
+    const unitp = r[3] ? r[2] / r[3] : r[2];
+    if (!best || cost < best.cost - 1e-9 || (Math.abs(cost - best.cost) < 1e-9 && unitp < best.unitp)) best = { r, buy, cost, unitp };
+  }
+  return best;
+}
+function guessUnit(q) {           // most common size unit among matches, and a typical pack size
+  const cands = candidates(q), units = {}, sizes = {};
+  for (const c in cands) for (const r of cands[c]) if (r[4]) { units[r[4]] = (units[r[4]]||0) + 1; (sizes[r[4]] = sizes[r[4]] || []).push(r[3]); }
+  const u = Object.keys(units).sort((a,b)=>units[b]-units[a])[0];
+  if (!u) return { unit:"pack", amt:1 };
+  const v = sizes[u].sort((a,b)=>a-b)[Math.floor(sizes[u].length/2)];
+  return { unit:u, amt: u === "p" ? v : Math.round(v * 10) / 10 || v };
 }
 
 function plans() {
   const chains = PRICES.chains.map((c,i)=>i).filter(i => L.chains.includes(PRICES.chains[i].name));
-  const m = L.items.map(it => matches(it.q));
+  const opts = L.items.map(it => { const cands = it.pin ? {} : candidates(it.q), o = {};
+    for (const c of chains) { const x = option(it, c, cands); if (x) o[c] = x; } return o; });
   const subsets = [];
   const rec = (start, cur) => { if (cur.length) subsets.push(cur.slice()); if (cur.length === L.shops) return;
     for (let i = start; i < chains.length; i++) { cur.push(chains[i]); rec(i+1, cur); cur.pop(); } };
@@ -209,47 +246,68 @@ function plans() {
     let total = 0, found = 0; const lines = {}, missing = [];
     L.items.forEach((it, k) => {
       let pick = null;
-      for (const c of set) { const r = m[k][c]; if (r && (!pick || r[2] < pick[2])) pick = r; }
+      for (const c of set) { const x = opts[k][c]; if (x && (!pick || x.cost < pick.cost)) pick = x; }
       if (!pick) { missing.push(it.q); return; }
-      found++; total += pick[2] * it.n;
-      (lines[pick[0]] = lines[pick[0]] || []).push({ it, r: pick });
+      found++; total += pick.cost;
+      (lines[pick.r[0]] = lines[pick.r[0]] || []).push({ it, x: pick });
     });
-    const used = Object.keys(lines).length;
-    return { set, total, found, missing, lines, used };
+    return { set, total, found, missing, lines, used: Object.keys(lines).length };
   }).filter(p => p.used === p.set.length || p.found === 0);
   out.sort((a,b) => b.found - a.found || a.total - b.total || a.used - b.used);
   const seen = new Set();
   return out.filter(p => { const k = Object.keys(p.lines).sort().join(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0,3);
 }
 
+let openPick = -1;
+function picker(it, k) {
+  const cands = candidates(it.q), rows = [];
+  for (const c in cands) if (L.chains.includes(PRICES.chains[c].name)) rows.push(...cands[c]);
+  rows.sort((a,b) => (a[3] ? a[2]/a[3] : 1e9) - (b[3] ? b[2]/b[3] : 1e9));
+  const pickRow = (txt, on, fn) => el("div", { className: on ? "on" : "", textContent: txt, onclick: fn });
+  return el("div", { className:"pick" },
+    pickRow("Any product: cheapest for the amount", !it.pin, () => { it.pin = null; openPick = -1; save(); renderList(); }),
+    ...rows.slice(0, 40).map(r => pickRow(`${PRICES.chains[r[0]].short} · ${r[1]} · ${fmt(r[2])} · ${per(r[2], r[3], r[4])}`,
+      it.pin && it.pin.c === r[0] && it.pin.name === r[1],
+      () => { it.pin = { c:r[0], name:r[1], q:r[3], u:r[4] }; if (r[4] && it.unit !== "pack") it.unit = r[4]; openPick = -1; save(); renderList(); })));
+}
+
 function renderList() {
   const box = document.getElementById("items");
-  box.replaceChildren(...L.items.map((it, k) => el("div",{className:"item"},
-    el("span",{textContent:it.q}),
-    el("button",{className:"qty",textContent:"−",onclick:()=>{ it.n>1 ? it.n-- : L.items.splice(k,1); save(); renderList(); }}),
-    el("b",{textContent:"× "+it.n}),
-    el("button",{className:"qty",textContent:"+",onclick:()=>{ it.n++; save(); renderList(); }}))));
-  chips(document.getElementById("shopcount"), [[1,"1 shop"],[2,"Up to 2"],[3,"Up to 3"]].map(([v,t])=>[v,t]), "_shops");
-  document.querySelectorAll("#shopcount .chip").forEach((b,i)=>{ b.classList.toggle("on", L.shops===i+1); b.onclick=()=>{ L.shops=i+1; save(); renderList(); }; });
+  const rows = [];
+  L.items.forEach((it, k) => {
+    const amt = el("input",{type:"number",className:"amt",min:"0",step: it.unit==="k"||it.unit==="l" ? "0.1" : "1", value:it.amt,
+      onchange:()=>{ it.amt = Math.max(0.01, +amt.value || 1); save(); renderList(); }});
+    const unit = el("select",{onchange:()=>{ it.unit = unit.value; save(); renderList(); }},
+      ...["k","l","p","pack"].map(u => el("option",{value:u,textContent:UNIT[u]+(u==="p"?"s":u==="pack"?"s":""),selected:it.unit===u})));
+    rows.push(el("div",{className:"item"},
+      el("span",{}, it.q, it.pin ? el("div",{className:"pinned",textContent:"only: "+it.pin.name}) : ""),
+      amt, unit,
+      el("button",{className:"qty",textContent:"▾",title:"Choose the exact product",onclick:()=>{ openPick = openPick===k ? -1 : k; renderList(); }}),
+      el("button",{className:"qty",textContent:"✕",onclick:()=>{ L.items.splice(k,1); openPick=-1; save(); renderList(); }})));
+    if (openPick === k && PRICES) rows.push(picker(it, k));
+  });
+  box.replaceChildren(...rows);
+  document.getElementById("shopcount").replaceChildren(...[[1,"1 shop"],[2,"Up to 2"],[3,"Up to 3"]].map(([v,t]) =>
+    el("button",{className:"chip"+(L.shops===v?" on":""),textContent:t,onclick:()=>{ L.shops=v; save(); renderList(); }})));
   if (!PRICES) return;
   document.getElementById("chainpick").replaceChildren(...PRICES.chains.map(c => {
     const cb = el("input",{type:"checkbox",checked:L.chains.includes(c.name),onchange:()=>{ L.chains = cb.checked ? [...L.chains,c.name] : L.chains.filter(x=>x!==c.name); save(); renderList(); }});
     return el("label",{className:"chk"}, cb, `${c.short} (${c.stores.length})`); }));
-  document.getElementById("pricedate").textContent = `Shelf prices from ${PRICES.date}, as the chains reported them to КЗП. A chain's price is what most of its Plovdiv stores charge.`;
+  document.getElementById("pricedate").textContent = `Shelf prices from ${PRICES.date}, as the chains reported them to КЗП. A chain's price is what most of its Plovdiv stores charge. Pack sizes are read from product names; most Lidl names don't include a size, so Lidl only counts for items set to "packs" or picked with ▾.`;
   const pl = document.getElementById("plans");
   if (!L.items.length) { pl.replaceChildren(el("p",{className:"note",textContent:"Add a few items to see where to shop."})); return; }
   const ps = plans();
-  if (!ps.length) { pl.replaceChildren(el("p",{className:"note",textContent:"Nothing matched. Try shorter words."})); return; }
+  if (!ps.length || !ps[0].found) { pl.replaceChildren(el("p",{className:"note",textContent:"Nothing matched. Try shorter words, or set the item to packs."})); return; }
   pl.replaceChildren(el("h2",{textContent:"Where to go"}), ...ps.map((p, n) => el("div",{className:"plan"+(n?"":" best")},
     el("div",{className:"total",textContent:`${fmt(p.total)}${n ? "  (+"+fmt(p.total-ps[0].total)+")" : ""}`}),
     el("div",{className:"note",textContent:`${Object.keys(p.lines).map(c=>PRICES.chains[c].short).join(" + ")} · ${p.found} of ${L.items.length} items`}),
     ...Object.entries(p.lines).map(([c, ls]) => el("div",{className:"shop"},
       el("b",{textContent:PRICES.chains[c].short}),
       el("div",{className:"note",textContent:PRICES.chains[c].stores.slice(0,3).join(" · ")+(PRICES.chains[c].stores.length>3?" · …":"")}),
-      ...ls.map(({it,r}) => el("div",{className:"line"},
-        el("span",{}, `${it.n>1?it.n+" × ":""}${it.q} `, el("span",{className:"m",textContent:"→ "+r[1]+(r[4]==="fake"?" (fake promo)":r[4]==="real"?" (real deal)":"")})),
-        el("b",{textContent:fmt(r[2]*it.n)}))))),
-    p.missing.length ? el("div",{className:"miss",textContent:"Not found here: "+p.missing.join(", ")}) : "")));
+      ...ls.map(({it,x}) => el("div",{className:"line"},
+        el("span",{}, `${it.q}: `, el("span",{className:"m",textContent:`${x.buy>1?x.buy+" × ":""}${x.r[1]} · ${per(x.r[2], x.r[3], x.r[4])}`+(x.r[6]==="fake"?" · fake promo":x.r[6]==="real"?" · real deal":"")})),
+        el("b",{textContent:fmt(x.cost)}))))),
+    p.missing.length ? el("div",{className:"miss",textContent:"Not found here: "+p.missing.join(", ")} ) : "")));
 }
 if (location.hash === "#list") showTab(true);
 </script>

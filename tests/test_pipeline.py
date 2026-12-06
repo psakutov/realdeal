@@ -76,3 +76,19 @@ class ScoreTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SizeTest(unittest.TestCase):
+    def test_sizes(self):
+        from sizes import parse_size
+        cases = {
+            "Препарат за съдове FAIRY Lemon 2x750мл": (1.5, "l"),
+            "Бяло саламурено сирене БУЛГАРЧЕ,кг": (1.0, "k"),
+            "МЛЯКО КИСЕЛО ТРОЯНСКО ДОМАШНО 3.6 % 500 Г FARM": (0.5, "k"),
+            "ЯЙЦА РАЗМЕР M 6 БР БЕЛИ": (6.0, "p"),
+            "KimboAromaGold кафе мл.100%Ar.мет.к.250г": (0.25, "k"),
+            "Мляко 1,5л": (1.5, "l"),
+            "Краве сирене ЗНП": (None, None),
+        }
+        for name, want in cases.items():
+            self.assertEqual(parse_size(name), want, name)

@@ -18,6 +18,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from sizes import parse_size
+
 ROOT = Path(__file__).resolve().parent.parent
 DAILY = ROOT / "data" / "daily"
 OUT = ROOT / "docs"
@@ -121,6 +123,7 @@ def score(days: list[tuple[dt.date, Path]]) -> tuple[dt.date, list[dict]]:
             "real": round(100 * (1 - best["promo"] / usual)) if usual else None,
             "label": label,
             "stores": len(entries),
+            "size": list(parse_size(best["row"]["name"])),
             "spark": spark,
         })
     items.sort(key=lambda x: (-(x["real"] if x["real"] is not None else -999), x["name"]))
@@ -149,7 +152,8 @@ def price_list(latest_path: Path, latest: dt.date, labels: dict) -> dict:
     for key, prices in per.items():
         counts = Counter(prices)
         price = min(counts, key=lambda p: (-counts[p], p))
-        row = [idx[key[0]], names[key], price]
+        q, u = parse_size(names[key])
+        row = [idx[key[0]], names[key], price, q or 0, u or ""]
         if price < regular[key] - EPS:
             row += [regular[key], labels.get(key, "")]
         rows.append(row)
