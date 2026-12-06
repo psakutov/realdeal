@@ -22,20 +22,31 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # latest commit, not the one the run was queued on
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Test
         run: python -m unittest discover tests
-      - name: Download missing days (Plovdiv only)
-        run: python scripts/fetch.py --max "${{ inputs.max_days || '15' }}"
-      - name: Score promos and build page
-        run: python scripts/build_site.py
-      - name: Commit
+      - name: Download missing days and save in batches
+        env:
+          MAX_DAYS: ${{ inputs.max_days || '15' }}
         run: |
           git config user.name "realdeal-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data docs
-          if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
-          git commit -m "Prices up to $(ls data/daily/*/ | sort | tail -1 | cut -c1-10)"
-          git push
+          left=$MAX_DAYS
+          while [ "$left" -gt 0 ]; do
+            batch=$(( left < 30 ? left : 30 ))
+            python -u scripts/fetch.py --max "$batch" | tee fetch.log
+            left=$(( left - batch ))
+            python scripts/build_site.py
+            git add data docs
+            if git diff --cached --quiet; then echo "nothing new"; break; fi
+            git commit -q -m "Prices up to $(ls data/daily/*/ | sort | tail -1 | cut -c1-10)"
+            for try in 1 2 3; do
+              git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && break
+              sleep 5
+            done
+            grep -q "^0 day(s) to fetch" fetch.log && break
+          done
