@@ -15,5 +15,9 @@
  "СУПЕРМАРКЕТИ ЛЕКСИ": {
   "source": "КЗП portal",
   "fetched": "08:59"
+ },
+ "Кауфланд България": {
+  "source": "own daily file",
+  "fetched": "11:14"
  }
 }
