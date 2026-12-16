@@ -11,5 +11,9 @@
  "СУПЕРМАРКЕТИ ЛЕКСИ": {
   "source": "КЗП portal",
   "fetched": "06:28"
+ },
+ "T Market": {
+  "source": "own daily file",
+  "fetched": "18:04"
  }
 }
