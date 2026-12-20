@@ -45,6 +45,22 @@
   .pinned { font-size:12px; color:var(--real) }
   .chk { display:inline-flex; gap:4px; align-items:center; margin:3px 10px 3px 0; font-size:13.5px }
   footer { color:var(--muted); font-size:12px; padding:0 14px 30px }
+  .card.click { cursor:pointer } .card.click:hover { border-color:var(--muted) }
+  #prodview { padding:10px 12px 40px; max-width:820px; margin:0 auto; display:none }
+  .prod { display:grid; grid-template-columns:1fr auto; gap:2px 10px; padding:9px 2px; border-bottom:1px solid var(--line); cursor:pointer }
+  .prod .n { font-weight:600 } .prod .m { color:var(--muted); font-size:12.5px } .prod .p { text-align:right; font-weight:700; font-size:17px }
+  .prod .acts { grid-column:1/3; display:flex; gap:6px; align-items:center }
+  .mini { font-size:12.5px; padding:4px 9px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer }
+  .mini.on { background:var(--usual); color:#fff; border-color:var(--usual) }
+  .tag { font-size:11.5px; font-weight:700; padding:2px 6px; border-radius:5px; color:#fff }
+  .banner { background:var(--card); border:2px solid var(--real); border-radius:12px; padding:9px 12px; margin:8px 10px 0; font-size:14px; cursor:pointer }
+  #detail { position:fixed; inset:0; z-index:5; background:rgba(0,0,0,.45); display:none; overflow:auto; padding:20px 10px }
+  #detail .box { background:var(--card); color:var(--ink); max-width:720px; margin:0 auto; border-radius:14px; padding:14px 16px 18px }
+  #detail h3 { margin:0 30px 2px 0; font-size:18px } .x { float:right; font-size:22px; background:none; border:0; color:var(--ink); cursor:pointer }
+  .stats { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; margin:12px 0 }
+  .stat { border:1px solid var(--line); border-radius:10px; padding:7px 9px } .stat b { display:block; font-size:17px } .stat span { color:var(--muted); font-size:12px }
+  .chart svg { width:100%; height:auto; display:block } .tip { font-size:13px; min-height:18px; color:var(--muted) }
+  .verdict { font-size:14px; margin:6px 0 } video { width:100%; max-height:50vh; border-radius:10px; background:#000 }
 </style>
 </head>
 <body>
@@ -52,13 +68,23 @@
   <h1>RealDeal Plovdiv</h1>
   <div class="sub" id="sub"></div>
   <div class="sub" id="fresh"></div>
-  <div class="tabs"><button class="tab on" id="t-deals">Deals</button><button class="tab" id="t-list">My shopping list</button></div>
+  <div class="tabs"><button class="tab on" id="t-deals">Deals</button><button class="tab" id="t-prod">All products</button><button class="tab" id="t-list">My shopping list</button></div>
   <div id="dealbar">
   <input type="search" id="q" placeholder="Search a product (мляко, сирене, кафе…)">
   <div class="chips" id="labels"></div>
   <div class="chips" id="chains"></div>
   </div>
 </header>
+<div id="banner"></div>
+<section id="prodview">
+  <div class="row"><input type="search" id="pq" placeholder="Search any product in Plovdiv shops (кисело мляко, olive oil…)"><button class="btn" id="scan" style="display:none" title="Scan a barcode">▥ Scan</button></div>
+  <div id="scanbox"></div>
+  <div class="chips" id="pfilter"></div>
+  <div class="chips" id="pchains"></div>
+  <div class="note" id="pnote"></div>
+  <div id="presults"></div>
+</section>
+<div id="detail"><div class="box" id="dbox"></div></div>
 <section id="listview">
   <div class="row"><input type="search" id="newitem" placeholder="Add an item: прясно мляко, яйца, кафе…" enterkeyhint="done"><button class="btn" id="add">Add</button></div>
   <div class="note">Type it the way it's written on the shelf, in Bulgarian. More words make a closer match.</div>
@@ -82,7 +108,7 @@ const state = { q:"", label:"real", chain:"all" };
 const NICE = [["Лидл","Lidl"],["Кауфланд","Kaufland"],["ЛЕКСИ","Lexi"],["ФАНТАСТИКО","Fantastico"],["T Market","T Market"],["Билла","Billa"],["Метро","Metro"]];
 const nice = c => (NICE.find(([k])=>c.includes(k))||[null,c])[1];
 const rank = c => { const i = NICE.findIndex(([k,n])=>c===n||c.includes(k)); return i<0 ? 99 : i; };
-DATA.items.forEach(i => i.chain = nice(i.chain));
+DATA.items.forEach(i => { i.full = i.chain; i.chain = nice(i.chain); });
 if (!DATA.items.some(i=>i.label==="real")) state.label = "all";
 const fmt = v => v == null ? "–" : "€" + v.toFixed(2);
 const UNIT = { k:"kg", l:"l", p:"pc", pack:"pack" };
@@ -131,7 +157,7 @@ function render() {
   const fakeShare = base.length ? Math.round(100*(counts.fake||0)/base.length) : 0;
   document.getElementById("summary").textContent = `${shown.length} shown · ${fakeShare}% of these promos are fake`;
   const list = document.getElementById("list");
-  list.replaceChildren(...shown.slice(0,400).map(i => el("div",{className:"card"},
+  list.replaceChildren(...shown.slice(0,400).map(i => el("div",{className:"card click",title:"Price history",onclick:()=>openDetail(i.full, i.code)},
     el("div",{className:"name",textContent:i.name}),
     el("div",{className:"meta",textContent:`${i.chain} · ${i.stores} store${i.stores>1?"s":""} · shop says −${i.claimed}% · ${per(i.promo, i.size[0], i.size[1])}`}),
     el("div",{className:"price"}, fmt(i.promo), el("span",{className:"was",textContent:fmt(i.regular)})),
@@ -167,24 +193,34 @@ let PRICES = null;
 const save = () => localStorage.setItem("realdeal", JSON.stringify(L));
 const words = t => t.toLowerCase().replace(/ё/g,"е").split(/[^0-9a-zа-я%]+/i).filter(Boolean);
 
-function showTab(list) {
-  document.getElementById("t-list").classList.toggle("on", list);
-  document.getElementById("t-deals").classList.toggle("on", !list);
-  for (const id of ["dealbar","summary","list","dealfoot"]) document.getElementById(id).style.display = list ? "none" : "";
-  document.getElementById("listview").style.display = list ? "block" : "none";
-  if (list) loadPrices();
+function showTab(t) {               // "deals" | "prod" | "list"
+  for (const k of ["deals","prod","list"]) document.getElementById("t-"+k).classList.toggle("on", t === k);
+  for (const id of ["dealbar","summary","list","dealfoot"]) document.getElementById(id).style.display = t === "deals" ? "" : "none";
+  document.getElementById("listview").style.display = t === "list" ? "block" : "none";
+  document.getElementById("prodview").style.display = t === "prod" ? "block" : "none";
+  history.replaceState(null, "", t === "deals" ? location.pathname : "#" + t);
+  if (t === "list") loadPrices();
+  if (t === "prod") ensurePrices().then(renderProducts);
 }
-document.getElementById("t-list").onclick = () => showTab(true);
-document.getElementById("t-deals").onclick = () => showTab(false);
+document.getElementById("t-list").onclick = () => showTab("list");
+document.getElementById("t-deals").onclick = () => showTab("deals");
+document.getElementById("t-prod").onclick = () => showTab("prod");
 
-async function loadPrices() {
-  if (!PRICES) {
-    document.getElementById("plans").textContent = "Loading today's prices…";
-    PRICES = await (await fetch("prices.json?v=" + DATA.built, { cache:"no-cache" })).json();
+let pricesPromise = null;
+function ensurePrices() {
+  if (!pricesPromise) pricesPromise = fetch("prices.json?v=" + DATA.built, { cache:"no-cache" }).then(r => r.json()).then(p => {
+    PRICES = p;
     PRICES.chains.forEach(c => c.short = nice(c.name));
-    PRICES.items.forEach(r => r.w = words(r[1]));
+    PRICES.items.forEach(r => { r.w = words(r[1]); r.key = PRICES.chains[r[0]].name + "|" + r[7]; });
+    PRICES.byKey = new Map(PRICES.items.map(r => [r.key, r]));
     if (!L.chains) L.chains = PRICES.chains.filter(c => GROCERY.some(g => c.name.includes(g))).map(c => c.name);
-  }
+    return PRICES;
+  });
+  return pricesPromise;
+}
+async function loadPrices() {
+  if (!PRICES) document.getElementById("plans").textContent = "Loading today's prices…";
+  await ensurePrices();
   renderList();
 }
 
@@ -324,7 +360,247 @@ function renderList() {
         el("b",{textContent:fmt(x.cost)}))))),
     p.missing.length ? el("div",{className:"miss",textContent:"Not found here: "+p.missing.join(", ")} ) : "")));
 }
-if (location.hash === "#list") showTab(true);
+/* ---------- all products: search, watch list, price history ---------- */
+const W = JSON.parse(localStorage.getItem("realdeal-watch") || "{}");   // key -> {name, chain, start, seen}
+const saveW = () => localStorage.setItem("realdeal-watch", JSON.stringify(W));
+const P = { q:"", filter:"all", chain:"grocery", code:null };
+const LABEL_TAG = { real:["Promo: real deal","real"], usual:["Promo: usual price","usual"], fake:["Promo: fake","fake"], new:["Promo: new","new"], brochure:["Brochure","new"] };
+const unitp = r => r[3] ? r[2] / r[3] : null;
+const isGrocery = c => GROCERY.some(g => PRICES.chains[c].name.includes(g));
+const noZeros = c => String(c).replace(/^0+/, "");
+
+function tagFor(r) {
+  if (r[5] == null) return "";
+  const [t, cls] = LABEL_TAG[r[6]] || ["Promo","new"];
+  return el("span",{className:`tag b-${cls}`,textContent:t});
+}
+function starBtn(r) {
+  const on = !!W[r.key];
+  return el("button",{className:"mini"+(on?" on":""),textContent:on?"★ Watching":"☆ Watch",title:"Show me when its price drops",
+    onclick:e=>{ e.stopPropagation(); toggleWatch(r); }});
+}
+function toggleWatch(r) {
+  if (W[r.key]) delete W[r.key];
+  else W[r.key] = { name:r[1], chain:PRICES.chains[r[0]].short, start:r[2], seen:r[2], since:PRICES.date };
+  saveW(); renderProducts(); if (detailKey === r.key) openDetail(null, null, r.key);
+}
+function addToList(r) {
+  L.items.push({ q:r[1], amt:1, unit:"pack", pin:{ c:r[0], name:r[1], q:r[3], u:r[4] } }); save();
+}
+function listBtn(r) {
+  return el("button",{className:"mini",textContent:"+ List",title:"Add this exact product to my shopping list",
+    onclick:e=>{ e.stopPropagation(); addToList(r); e.target.textContent = "✓ Added"; }});
+}
+
+function renderProducts() {
+  if (!PRICES || document.getElementById("prodview").style.display !== "block") return;
+  const watched = Object.keys(W).length;
+  chipsP(document.getElementById("pfilter"), [["all","All"],["promo","On promo"],["real","Real deals only"],["watch",`★ Watching ${watched}`]], "filter");
+  chipsP(document.getElementById("pchains"), [["grocery","Supermarkets"],["any","All shops"],
+    ...PRICES.chains.map((c,i)=>[String(i), c.short]).sort((a,b)=>rank(a[1])-rank(b[1])||a[1].localeCompare(b[1]))], "chain");
+  const qw = words(P.q);
+  let rows = PRICES.items.filter(r =>
+    (P.chain === "any" || (P.chain === "grocery" ? isGrocery(r[0]) : r[0] === +P.chain)) &&
+    (P.filter !== "promo" || r[5] != null) && (P.filter !== "real" || r[6] === "real") && (P.filter !== "watch" || W[r.key]) &&
+    (!P.code || noZeros(r[7]) === P.code));
+  if (qw.length) rows = rows.map(r => [matchScore(qw, r.w), r]).filter(x => x[0] >= 0).sort((a,b)=>a[0]-b[0]).map(x => x[1]);
+  const note = document.getElementById("pnote"), box = document.getElementById("presults");
+  if (!qw.length && P.filter === "all" && !P.code) {
+    note.textContent = `${PRICES.items.length.toLocaleString()} products in ${PRICES.chains.length} chains, prices from ${PRICES.date}. Type a product, or pick a filter. Tap a product for its price history.`;
+    box.replaceChildren(); return;
+  }
+  // cheapest per kg / l / piece first; products without a size after them, cheapest first
+  rows = rows.slice(0, 600).sort((a,b) => (unitp(a)==null)-(unitp(b)==null) || (unitp(a)??a[2]) - (unitp(b)??b[2]));
+  note.textContent = (P.code ? `Barcode ${P.code}: ` : "") + `${rows.length}${rows.length===600?"+":""} found` +
+    (P.filter === "watch" ? " · prices compare with the day you started watching" : " · cheapest per kg / l / piece first");
+  box.replaceChildren(...rows.slice(0, 150).map(r => {
+    const w = W[r.key];
+    const change = w && Math.abs(r[2] - w.start) > 0.004 ? ` · ${r[2] < w.start ? "▼" : "▲"} was ${fmt(w.start)} on ${w.since}` : "";
+    return el("div",{className:"prod",onclick:()=>openDetail(null, null, r.key)},
+      el("div",{className:"n",textContent:r[1]}),
+      el("div",{className:"p"}, fmt(r[2]), r[5] != null ? el("span",{className:"was",textContent:fmt(r[5])}) : ""),
+      el("div",{className:"m",textContent:`${PRICES.chains[r[0]].short} · ${per(r[2], r[3], r[4])}${change}`}),
+      el("div",{}),
+      el("div",{className:"acts"}, tagFor(r), starBtn(r), listBtn(r)));
+  }));
+  if (!rows.length) box.replaceChildren(el("p",{className:"note",textContent:P.code ? "No product with this barcode. Only some chains (mostly Kaufland and Metro) report barcodes, the rest use their own codes." : "Nothing found. Try fewer or shorter words."}));
+  if (P.filter === "watch") { for (const r of rows) if (W[r.key]) W[r.key].seen = r[2]; saveW(); }
+}
+function chipsP(box, opts, key) {
+  box.replaceChildren(...opts.map(([v,t]) => el("button", { className:"chip"+(P[key]===v?" on":""), textContent:t,
+    onclick:()=>{ P[key]=v; renderProducts(); } })));
+}
+let ptimer = 0;
+document.getElementById("pq").addEventListener("input", e => { clearTimeout(ptimer); P.q = e.target.value; P.code = null; ptimer = setTimeout(renderProducts, 150); });
+
+/* barcode scan (Chrome on Android and some others; the button stays hidden where the browser can't) */
+if ("BarcodeDetector" in window) document.getElementById("scan").style.display = "";
+document.getElementById("scan").onclick = async () => {
+  const box = document.getElementById("scanbox");
+  if (box.firstChild) { stopScan(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode:"environment" } }); }
+  catch (e) { box.replaceChildren(el("p",{className:"note",textContent:"No camera access."})); return; }
+  const video = el("video",{autoplay:true,playsInline:true,muted:true}); video.srcObject = stream;
+  box.replaceChildren(video, el("p",{className:"note",textContent:"Point the camera at the barcode. Tap Scan again to stop."}));
+  const det = new BarcodeDetector({ formats:["ean_13","ean_8","upc_a","upc_e"] });
+  const tick = async () => {
+    if (!box.contains(video)) return;
+    try { const c = await det.detect(video); if (c.length) { P.code = noZeros(c[0].rawValue); P.q = ""; P.chain = "any"; P.filter = "all";
+      document.getElementById("pq").value = ""; stopScan(); renderProducts(); return; } } catch (e) {}
+    setTimeout(tick, 250);
+  };
+  video.onloadeddata = tick;
+};
+function stopScan() {
+  const v = document.querySelector("#scanbox video");
+  if (v && v.srcObject) v.srcObject.getTracks().forEach(t => t.stop());
+  document.getElementById("scanbox").replaceChildren();
+}
+
+/* product detail: long price history chart */
+const HIST = {};
+let detailKey = null, detailRange = 90;
+function shard(key) { let h = 0; for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return String(h % 64).padStart(2, "0"); }
+function loadHist(key) {
+  const n = shard(key);
+  if (!HIST[n]) HIST[n] = fetch(`hist/${n}.json?v=${DATA.built}`).then(r => r.ok ? r.json() : { items:{} }).catch(() => ({ items:{} }));
+  return HIST[n];
+}
+const isoAdd = (iso, n) => { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0,10); };
+const dm = iso => `${iso.slice(8,10)}.${iso.slice(5,7)}${iso.slice(0,4) !== PRICES.date.slice(0,4) ? "."+iso.slice(2,4) : ""}`;
+
+// daily points [{day, price, promo}] from the change list, plus today's price from prices.json
+function dailySeries(h, r) {
+  const out = [];
+  if (h && h.items) {
+    const s = h.items[r.key] || [];
+    if (s.length) {
+      const end = Math.round((new Date(PRICES.date) - new Date(h.d0)) / 864e5);
+      let j = 0;
+      for (let d = s[0][0]; d <= end; d++) {
+        while (j + 1 < s.length && s[j + 1][0] <= d) j++;
+        out.push({ day:isoAdd(h.d0, d), price:s[j][1], promo:!!s[j][2] });
+      }
+    }
+  }
+  const today = { day:PRICES.date, price:r[2], promo:r[5] != null };
+  if (out.length && out[out.length - 1].day === PRICES.date) out[out.length - 1] = today; else out.push(today);
+  return out;
+}
+
+function chart(pts, tip) {
+  const ns = "http://www.w3.org/2000/svg", Wd = Math.max(340, Math.min(680, innerWidth - 50)), H = Math.round(Wd * 0.36) + 40, L0 = 44, R0 = 8, T0 = 10, B0 = 24;
+  const mk = (t, a) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); return e; };
+  const s = mk("svg", { viewBox:`0 0 ${Wd} ${H}`, role:"img" });
+  const ys = pts.filter(p => p.price != null).map(p => p.price);
+  if (!ys.length) return s;
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (hi - lo < 0.01) { lo -= 0.5; hi += 0.5; } else { const pad = (hi - lo) * 0.08; lo -= pad; hi += pad; }
+  const n = Math.max(1, pts.length - 1), x = i => L0 + i * (Wd - L0 - R0) / n, y = v => T0 + (hi - v) * (H - T0 - B0) / (hi - lo);
+  for (const v of [lo + (hi-lo)*0.08, (lo+hi)/2, hi - (hi-lo)*0.08]) {
+    s.append(mk("line", { x1:L0, x2:Wd-R0, y1:y(v), y2:y(v), stroke:"var(--line)" }));
+    const t = mk("text", { x:L0-5, y:y(v)+4, "text-anchor":"end", "font-size":11, fill:"var(--muted)" }); t.textContent = "€" + v.toFixed(2); s.append(t);
+  }
+  for (const [i, a] of [[0,"start"],[pts.length-1,"end"]]) {
+    const t = mk("text", { x:x(i), y:H-6, "text-anchor":a, "font-size":11, fill:"var(--muted)" }); t.textContent = dm(pts[i].day); s.append(t);
+  }
+  // step line, promo days drawn thicker in the "real deal" colour
+  let d = "", run = null;
+  const segs = [];
+  pts.forEach((p, i) => {
+    if (p.price == null) { run = null; return; }
+    const X = x(i), Y = y(p.price);
+    if (!run || i === 0 || pts[i-1].price == null) d += `M${X.toFixed(1)},${Y.toFixed(1)}`;
+    else d += `H${X.toFixed(1)}V${Y.toFixed(1)}`;
+    run = true;
+    if (p.promo) segs.push(`M${(i ? x(i-0.5) : X).toFixed(1)},${Y.toFixed(1)}H${(i < n ? x(i+0.5) : X).toFixed(1)}`);
+  });
+  s.append(mk("path", { d, fill:"none", stroke:"var(--muted)", "stroke-width":1.6 }));
+  if (segs.length) s.append(mk("path", { d:segs.join(""), fill:"none", stroke:"var(--real)", "stroke-width":4, "stroke-linecap":"round" }));
+  const last = pts[pts.length-1];
+  s.append(mk("circle", { cx:x(pts.length-1), cy:y(last.price), r:4, fill:last.promo ? "var(--real)" : "var(--ink)" }));
+  const cursor = mk("line", { y1:T0, y2:H-B0, stroke:"var(--muted)", "stroke-dasharray":"3 3", visibility:"hidden" });
+  s.append(cursor);
+  const move = e => {
+    const b = s.getBoundingClientRect(), px = (e.clientX - b.left) * Wd / b.width;
+    const i = Math.max(0, Math.min(pts.length - 1, Math.round((px - L0) * n / (Wd - L0 - R0))));
+    cursor.setAttribute("x1", x(i)); cursor.setAttribute("x2", x(i)); cursor.setAttribute("visibility", "visible");
+    const p = pts[i]; tip.textContent = `${dm(p.day)}: ${p.price == null ? "not reported" : fmt(p.price) + (p.promo ? " (promo)" : "")}`;
+  };
+  s.addEventListener("pointermove", move); s.addEventListener("pointerdown", move);
+  return s;
+}
+
+async function openDetail(chain, code, key) {
+  await ensurePrices();
+  key = key || chain + "|" + code;
+  const r = PRICES.byKey.get(key), dlg = document.getElementById("detail"), box = document.getElementById("dbox");
+  if (!r) return;
+  detailKey = key;
+  dlg.style.display = "block";
+  const head = [el("button",{className:"x",textContent:"✕",onclick:closeDetail}),
+    el("h3",{textContent:r[1]}),
+    el("div",{className:"note",textContent:`${PRICES.chains[r[0]].short} · ${PRICES.chains[r[0]].stores.length} Plovdiv store(s) · code ${r[7]}`})];
+  box.replaceChildren(...head, el("p",{className:"note",textContent:"Loading price history…"}));
+  const all = dailySeries(await loadHist(key), r);
+  if (detailKey !== key) return;
+  const known = all.filter(p => p.price != null).map(p => p.price);
+  const lastN = k => all.slice(-k).filter(p => p.price != null).map(p => p.price);
+  const med = a => { const b = [...a].sort((x,y)=>x-y); return b.length ? b[Math.floor((b.length-1)/2)] : null; };
+  const low90 = Math.min(...lastN(90)), med90 = med(lastN(91).slice(0,-1)), lowAll = Math.min(...known);
+  let verdict;
+  if (all.length < 8) verdict = "Not enough history yet to judge this price.";
+  else if (Math.max(...known) - lowAll < 0.005) verdict = `Same price on every day since ${dm(all[0].day)}.`;
+  else if (r[2] <= lowAll + 0.004) verdict = `This is the lowest price since ${dm(all[0].day)}.`;
+  else if (r[2] <= low90 + 0.004) verdict = "This is the lowest price in the last 90 days.";
+  else if (med90 && r[2] <= med90 + 0.004) verdict = `This is its usual price or a bit below (usual ${fmt(med90)}).`;
+  else verdict = `It was cheaper recently: ${fmt(low90)} in the last 90 days.`;
+  if (r[5] != null) verdict = `On promo, shop says −${Math.round(100*(1 - r[2]/r[5]))}% from ${fmt(r[5])}. ` + verdict;
+  const tip = el("div",{className:"tip",textContent:"Tap or hover the chart for a day's price. Thick green = promo."});
+  const chartBox = el("div",{className:"chart"});
+  const ranges = el("div",{className:"chips"});
+  const draw = () => {
+    const pts = detailRange ? all.slice(-detailRange - 1) : all;
+    chartBox.replaceChildren(chart(pts, tip));
+    ranges.replaceChildren(...[[30,"30 days"],[90,"90 days"],[365,"1 year"],[0,`All (${all.length} days)`]].map(([v,t]) =>
+      el("button",{className:"chip"+(detailRange===v?" on":""),textContent:t,onclick:()=>{ detailRange=v; draw(); }})));
+  };
+  draw();
+  // the same pack in other chains (same size, 2+ shared name words: a guess)
+  const pin = { name:r[1], q:r[3], u:r[4] };
+  const others = PRICES.items.filter(o => o[0] !== r[0] && samePack(o, pin)).sort((a,b)=>a[2]-b[2]).slice(0, 8);
+  box.replaceChildren(...head,
+    el("div",{className:"price"}, fmt(r[2]), r[5] != null ? el("span",{className:"was",textContent:fmt(r[5])}) : "", " ", tagFor(r)),
+    el("div",{className:"note",textContent:per(r[2], r[3], r[4])}),
+    el("p",{className:"verdict",textContent:verdict}),
+    el("div",{className:"stats"},
+      ...[["Lowest, 90 days", low90], ["Usual, 90 days", med90], [`Lowest since ${dm(all[0].day)}`, lowAll], ["Highest, 90 days", Math.max(...lastN(90))]]
+        .map(([t,v]) => el("div",{className:"stat"}, el("b",{textContent:fmt(isFinite(v) ? v : null)}), el("span",{textContent:t})))),
+    ranges, chartBox, tip,
+    el("div",{className:"acts",style:"display:flex;gap:6px;margin:12px 0"}, starBtn(r), listBtn(r)),
+    others.length ? el("h2",{textContent:"Same pack elsewhere (best guess)"}) : "",
+    ...others.map(o => el("div",{className:"prod",onclick:()=>openDetail(null,null,o.key)},
+      el("div",{className:"n",textContent:o[1]}), el("div",{className:"p",textContent:fmt(o[2])}),
+      el("div",{className:"m",textContent:`${PRICES.chains[o[0]].short} · ${per(o[2], o[3], o[4])}`}), el("div",{}, tagFor(o)))),
+    el("p",{className:"note",textContent:"A chain's price per day is what most of its Plovdiv stores charged. Gaps: the chain didn't report this product that day."}));
+  box.scrollIntoView({ block:"start" });
+}
+function closeDetail() { detailKey = null; document.getElementById("detail").style.display = "none"; }
+document.getElementById("detail").addEventListener("click", e => { if (e.target.id === "detail") closeDetail(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDetail(); });
+
+/* watched products that got cheaper since last look */
+if (Object.keys(W).length) ensurePrices().then(() => {
+  const down = Object.entries(W).map(([k, w]) => [w, PRICES.byKey.get(k)]).filter(([w, r]) => r && r[2] < w.seen - 0.004);
+  if (!down.length) return;
+  const b = document.getElementById("banner");
+  b.replaceChildren(el("div",{className:"banner",onclick:()=>{ P.filter = "watch"; b.replaceChildren(); showTab("prod"); }},
+    el("b",{textContent:`★ ${down.length} watched product${down.length>1?"s are":" is"} cheaper now: `}),
+    down.slice(0,3).map(([w, r]) => `${w.name} ${fmt(w.seen)} → ${fmt(r[2])} (${w.chain})`).join(" · "), " · Tap to see"));
+});
+
+if (location.hash === "#list") showTab("list");
+if (location.hash === "#prod") showTab("prod");
 </script>
 </body>
 </html>
