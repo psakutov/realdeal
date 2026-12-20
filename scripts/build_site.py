@@ -19,6 +19,7 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import history
 from sizes import parse_size
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -197,7 +198,8 @@ def score(days: list[tuple[dt.date, Path]], latest_day: dt.date, latest: list[di
 
 
 def price_list(latest_rows_: list[dict], latest: dt.date, labels: dict, fresh: dict) -> dict:
-    """Today's shelf price per chain + product for the shopping list.
+    """Today's shelf price per chain + product for the shopping list and product search.
+    Row: [chain index, name, price, size, unit, regular price if on promo, promo label, code].
 
     A chain's price is the most common effective price across its Plovdiv stores
     (ties -> the lower one), because most chains price all stores alike.
@@ -219,10 +221,9 @@ def price_list(latest_rows_: list[dict], latest: dt.date, labels: dict, fresh: d
         counts = Counter(prices)
         price = min(counts, key=lambda p: (-counts[p], p))
         q, u = parse_size(names[key])
-        row = [idx[key[0]], names[key], price, q or 0, u or ""]
-        if price < regular[key] - EPS:
-            row += [regular[key], labels.get(key, "")]
-        rows.append(row)
+        promo = price < regular[key] - EPS
+        rows.append([idx[key[0]], names[key], price, q or 0, u or "",
+                     regular[key] if promo else None, labels.get(key, "") if promo else "", key[1]])
     rows.sort(key=lambda r: (r[0], r[1]))
     return {"date": latest.isoformat(),
             "chains": [{"name": c, "stores": sorted(stores[c]), "fresh": fresh.get(c, {})} for c in chains],
@@ -260,6 +261,9 @@ def main() -> int:
     (OUT / "prices.json").write_text(
         json.dumps(prices, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     print(f"prices.json: {len(prices['items'])} products in {len(prices['chains'])} chains")
+    keep = {prices["chains"][r[0]]["name"] + "|" + r[7] for r in prices["items"]}
+    n = history.build(days, STORES, keep, OUT / "hist")
+    print(f"hist/: price history for {n} products")
     return 0
 
 

@@ -75,6 +75,12 @@ class ScoreTest(unittest.TestCase):
             html = (build_site.OUT / "index.html").read_text()
             self.assertIn('"label":"fake"', html)
             self.assertIn('"label":"real"', html)
+            import history, json
+            butter = "Lidl|A"
+            shard = json.loads((build_site.OUT / "hist" / f"{history.shard(butter):02d}.json").read_text())
+            # regular price, the one-day promo on day 20, back to regular, today's promo
+            self.assertEqual(shard["items"][butter], [[0, 7.89, 0], [20, 4.99, 1], [21, 7.89, 0], [34, 5.99, 1]])
+            self.assertEqual(history.shard("Кауфланд България|00010195"), 5)  # same value as shard() in page.html
 
 
 if __name__ == "__main__":
