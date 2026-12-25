@@ -1,23 +1,19 @@
 {
- "_day": "2026-12-24",
- "Кауфланд България": {
-  "source": "own daily file",
-  "fetched": "14:35"
- },
+ "_day": "2026-12-25",
  "ФАНТАСТИКО": {
   "source": "own daily file",
-  "fetched": "14:35"
+  "fetched": "14:21"
  },
  "T Market": {
   "source": "own daily file",
-  "fetched": "14:35"
+  "fetched": "14:21"
  },
  "Лидл България": {
   "source": "КЗП portal",
-  "fetched": "14:35"
+  "fetched": "14:21"
  },
  "СУПЕРМАРКЕТИ ЛЕКСИ": {
   "source": "КЗП portal",
-  "fetched": "14:35"
+  "fetched": "14:21"
  }
 }
